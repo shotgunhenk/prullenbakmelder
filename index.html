@@ -497,14 +497,8 @@ async function render() {
   $("#btnVerstuurVandaag").hidden = !openVd;
   $("#btnVerstuurVandaag").textContent = `Dagrapport van vandaag versturen (${openVd})`;
   $("#telUitleg").textContent = (vd.length === 1 ? "melding vandaag." : "meldingen vandaag.") +
-    (vd.length && !openVd ? " Alles is verstuurd ✓" : vd.length ? "" : " Aan het eind van de dag maak je hier het dagrapport (PDF) en verstuur je het met Mail.");
-  const openDagen = openDagenLijst().filter(([d]) => d !== vandaag);
-  const h = $("#herinnering"); h.hidden = !openDagen.length; h.innerHTML = "";
-  if (openDagen.length) {
-    h.innerHTML = `<div><b>Nog niet verstuurd</b><div class="note">Deze dagrapporten zijn nog niet naar de gemeente gegaan:</div></div>`;
-    openDagen.forEach(([d, n]) => { const b = document.createElement("button"); b.className = "dagknop";
-      b.innerHTML = `<span>${esc(dagLang(d))}</span><span>${n} ›</span>`; b.onclick = () => openRapport(d); h.append(b); });
-  }
+    (vd.length ? "" : " Aan het eind van de dag maak je hier het dagrapport (PDF) en verstuur je het met Mail.");
+  $("#herinnering").hidden = true;   // geen herinnering meer over "nog niet verstuurd naar de gemeente"
   $("#lijst").innerHTML = vd.length ? "" : `<div class="card empty">Nog geen meldingen vandaag.<br>Tik op <b>+ Nieuwe melding</b> en maak een foto van de bak.</div>`;
   vd.forEach(m => $("#lijst").append(itemEl(m)));
 
@@ -514,8 +508,7 @@ async function render() {
   if (!eerder.length) box.innerHTML = `<div class="note">Geen eerdere meldingen.</div>`;
   Object.keys(perDag).sort().reverse().forEach(d => {
     const h = document.createElement("div"); h.className = "note"; h.style.fontWeight = "600";
-    const open = perDag[d].filter(m => !m.verstuurd).length;
-    h.textContent = `${dagLang(d)} · ${perDag[d].length} melding(en)${open ? ` · ${open} niet verstuurd` : ""}`;
+    h.textContent = `${dagLang(d)} · ${perDag[d].length} melding(en)`;
     box.append(h); perDag[d].forEach(m => box.append(itemEl(m)));
   });
 }
@@ -743,7 +736,7 @@ $("#btnRapport").onclick = () => {
   openRapport(open.length && !open.some(([d]) => d === vd) && !alles.some(m => m.dag === vd) ? open[0][0] : vd);
 };
 function toonOpenDagen() {
-  const box = $("#openDagen"), d = $("#rapDatum").value, andere = openDagenLijst().filter(([x]) => x !== d);
+  const box = $("#openDagen"), andere = [];   // lijst "Ook nog niet verstuurd" staat uit
   box.hidden = !andere.length; box.innerHTML = andere.length ? `<div class="note">Ook nog niet verstuurd:</div>` : "";
   andere.forEach(([x, n]) => { const b = document.createElement("button"); b.className = "dagknop";
     b.innerHTML = `<span>${esc(dagLang(x))}</span><span>${n} ›</span>`; b.onclick = () => openRapport(x); box.append(b); });
