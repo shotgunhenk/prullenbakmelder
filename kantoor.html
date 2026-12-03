@@ -245,6 +245,7 @@ dialog.monteur details ul{margin:6px 0;padding-left:18px}
           <label class="f">E-mail<input id="mMail" type="email" autocomplete="off"></label>
           <label class="f">Telefoon (voor WhatsApp)<input id="mTel" type="tel" autocomplete="off" placeholder="06…"></label>
         </div>
+        <button type="button" id="mBewaar" style="margin-top:8px">Monteur opslaan (zonder te versturen)</button>
       </div>
       <label class="f">Extra opmerking voor de monteur (optioneel)<textarea id="mOpm" placeholder="bv. graag deze week vervangen"></textarea></label>
       <div class="klein">De monteur krijgt de plek, het probleem, een kaartlink en links naar de foto's (7 dagen geldig).</div>
@@ -842,6 +843,7 @@ async function verstuurNaarMonteur(via) {
     $("#mDialoog").close();
   } finally { knop.disabled = false; venster?.close(); }   // niet gelukt: leeg venster weer dicht
 }
+$("#mBewaar").onclick = async () => { const b = $("#mBewaar"); b.disabled = true; try { await monteurVoorVersturen(); } finally { b.disabled = false; } };
 $("#mMailKnop").onclick = () => verstuurNaarMonteur("mail");
 $("#mWa").onclick = () => verstuurNaarMonteur("wa");
 $("#mWeg").onclick = async () => {
