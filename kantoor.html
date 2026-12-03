@@ -89,7 +89,7 @@ td .sub{color:var(--muted);font-size:12px}
 .leaflet-container{font:inherit}
 .st.monteur{color:var(--accent)}
 button.danger{background:var(--warn-soft);color:var(--warn)}
-.acties .duw{margin-left:auto}
+.gevaarzone{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
 dialog.monteur{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);padding:20px;width:min(460px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(0,0,0,.35)}
 dialog.monteur::backdrop{background:rgba(0,0,0,.45)}
 dialog.monteur h2{font-size:17px;margin:0 0 4px}
@@ -613,8 +613,8 @@ async function toonDetail() {
       <button id="dDoor">↗ Doorsturen</button>
       ${r.monteur ? `<button class="ghost" id="dMonteurWeg">Niet meer bij monteur</button>` : ""}
       <button id="dStatus">${r.verstuurd ? "Markeer als niet verstuurd" : "Markeer als verstuurd"}</button>
-      <button class="danger duw" id="dWeg">🗑 Verwijderen</button>
-    </div>`;
+    </div>
+    <div class="gevaarzone"><span>Melding helemaal weghalen, met foto's</span><button class="danger" id="dWeg">🗑 Verwijderen</button></div>`;
   $("#dStatus").onclick = () => zetVerstuurd(r, !r.verstuurd);
   $("#dSluit").onclick = sluitDetail;
   $("#dMonteur").onclick = () => openMonteur(r);
