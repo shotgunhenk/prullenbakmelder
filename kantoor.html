@@ -90,7 +90,6 @@ td .sub{color:var(--muted);font-size:12px}
 .leaflet-container{font:inherit}
 .st.monteur{color:var(--accent)}
 button.danger{background:var(--warn-soft);color:var(--warn)}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--accent);color:#fff;font-weight:600;padding:12px 18px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.3);z-index:9999;max-width:90vw}
 .kopknoppen{display:flex;align-items:center;gap:6px;flex:none}
 .detail button.klein{font-size:12px;padding:5px 10px}
 dialog.monteur{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);padding:20px;width:min(460px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(0,0,0,.35)}
@@ -249,15 +248,14 @@ dialog.monteur details ul{margin:6px 0;padding-left:18px}
         <button type="button" id="mBewaar" style="margin-top:8px">Monteur opslaan (zonder te versturen)</button>
       </div>
       <label class="f">Extra opmerking voor de monteur (optioneel)<textarea id="mOpm" placeholder="bv. graag deze week vervangen"></textarea></label>
-      <div class="klein">Per e-mail krijgt de monteur een <b>werkbon</b> (PDF) met plek, probleem, kaart- en routelink, foto's en een invulblok. Hij wordt meteen verstuurd; antwoorden komen bij jou.</div>
+      <div class="klein">De monteur krijgt de plek, het probleem, een kaartlink en links naar de foto's (7 dagen geldig).</div>
       <div class="fout" id="mFout" hidden></div>
       <div class="knoppen">
         <button type="button" class="ghost" id="mWeg" hidden>Monteur verwijderen</button>
         <span style="flex:1"></span>
         <button type="button" id="mAnnuleer">Annuleren</button>
-        <button type="button" id="mVoorbeeld">👁 Voorbeeld werkbon</button>
         <button type="button" id="mWa" hidden>WhatsApp</button>
-        <button type="button" class="primary" id="mMailKnop">📄 Werkbon mailen</button>
+        <button type="button" class="primary" id="mMailKnop">E-mail</button>
       </div>
     </div>
   </form>
@@ -832,21 +830,7 @@ async function verstuurNaarMonteur(via) {
     const m = await monteurVoorVersturen(); if (!m) return;
     if (via === "mail" && !m.email) return toonFout("Deze monteur heeft geen e-mailadres.");
     if (via === "wa" && !m.telefoon) return toonFout("Deze monteur heeft geen telefoonnummer.");
-    const r = mMelding;
-    if (via === "mail") {
-      knop.textContent = "Versturen…";
-      const uit = await werkbon(r, m, false);
-      if (uit.ok) {
-        try { localStorage.setItem("laatsteMonteur", m.id); } catch (e) {}
-        await zetMonteur(r, m.naam); $("#mDialoog").close();
-        meld(`Werkbon ${uit.data.nummer} is gemaild naar ${m.naam} (${m.email}).`);
-        return;
-      }
-      if (!uit.ontbreekt) return toonFout("Werkbon versturen mislukt: " + uit.fout);
-      // werkbon-functie staat (nog) niet online: oude manier, mail met tekst
-      if (!confirm("De werkbon-mail is nog niet ingesteld. Wil je de melding als gewone e-mail versturen vanuit je eigen mailprogramma?")) return;
-    }
-    const tekst = await berichtVoor(r);
+    const r = mMelding, tekst = await berichtVoor(r);
     if (via === "mail") {
       location.href = `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent(`Prullenbak: ${r.adres || "melding"}${r.soorten.length ? " – " + r.soorten.join(", ") : ""}`)}&body=${encodeURIComponent(tekst)}`;
     } else {
@@ -857,32 +841,7 @@ async function verstuurNaarMonteur(via) {
     try { localStorage.setItem("laatsteMonteur", m.id); } catch (e) {}
     await zetMonteur(r, m.naam);
     $("#mDialoog").close();
-  } finally { knop.disabled = false; if (via === "mail") knop.textContent = "📄 Werkbon mailen"; venster?.close(); }   // niet gelukt: leeg venster weer dicht
-}
-/* werkbon: Supabase-functie 'werkbon' maakt de PDF en mailt hem (voorbeeld = alleen PDF terug) */
-async function werkbon(r, m, voorbeeld) {
-  try {
-    const { data, error } = await sb.functions.invoke("werkbon", { body: { melding: r.id, monteur: m.id, opmerking: $("#mOpm").value.trim(), voorbeeld } });
-    if (!error) return { ok: true, data };
-    let fout = error.message, status = error.context?.status;
-    try { const j = await error.context.json(); fout = j.fout ? j.fout + (j.resend ? " (" + j.resend + ")" : "") : fout; } catch (e) {}
-    return { ok: false, fout, ontbreekt: status === 404 || error.name === "FunctionsFetchError" || error.name === "FunctionsRelayError" };
-  } catch (e) { return { ok: false, fout: String(e.message || e), ontbreekt: true }; }
-}
-$("#mVoorbeeld").onclick = async () => {
-  const b = $("#mVoorbeeld"); b.disabled = true; $("#mFout").hidden = true;
-  const venster = window.open("", "_blank");   // meteen openen, anders blokkeert de browser het
-  try {
-    const m = await monteurVoorVersturen(); if (!m) return venster?.close();
-    const uit = await werkbon(mMelding, m, true);
-    if (!uit.ok) { venster?.close(); return toonFout(uit.ontbreekt ? "De werkbon-functie staat nog niet online in Supabase." : "Voorbeeld mislukt: " + uit.fout); }
-    const url = URL.createObjectURL(new Blob([uit.data], { type: "application/pdf" }));
-    if (venster) venster.location = url; else window.open(url, "_blank");
-  } finally { b.disabled = false; }
-};
-function meld(t) {
-  const el = document.createElement("div"); el.className = "toast"; el.textContent = t; document.body.append(el);
-  setTimeout(() => el.remove(), 5000);
+  } finally { knop.disabled = false; venster?.close(); }   // niet gelukt: leeg venster weer dicht
 }
 $("#mBewaar").onclick = async () => { const b = $("#mBewaar"); b.disabled = true; try { await monteurVoorVersturen(); } finally { b.disabled = false; } };
 $("#mMailKnop").onclick = () => verstuurNaarMonteur("mail");
