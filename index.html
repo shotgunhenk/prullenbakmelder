@@ -802,45 +802,46 @@ function maakPdf(dag, lijst, logo) {
     const r = `${i + 1}.  ${tijd(m.ts)}  ${m.adres || "onbekende plek"}${m.soorten.length ? " — " + m.soorten.join(", ") : ""}`;
     const regels = doc.splitTextToSize(r, CW); doc.text(regels, M, y); y += regels.length * 4.4 + 1;
   });
-  // per melding
+  // per melding: blokken onder elkaar (zo veel als er op een pagina passen), foto's naast elkaar
+  y += 5;
   lijst.forEach((m, i) => {
-    doc.addPage(); y = 18;
-    doc.setFillColor(...groen); doc.circle(M + 4, y - 1.5, 4, "F");
-    doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.text(String(i + 1), M + 4, y, { align: "center" });
-    doc.setTextColor(0); doc.setFontSize(14);
-    const kop = doc.splitTextToSize(m.adres || "Onbekende plek", CW - 12); doc.text(kop, M + 11, y); y += kop.length * 6 + 1;
-    doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(...grijs);
-    doc.text(`${dagLang(m.dag)}, ${tijd(m.ts)} uur${m.nummer ? "   ·   Nummer bak: " + m.nummer : ""}${melders.length > 1 && m.melder ? "   ·   " + m.melder : ""}`, M + 11, y); y += 7;
-    doc.setTextColor(0);
-    const veld = (label, waarde, link) => {
-      doc.setFont("helvetica", "bold"); doc.text(label, M, y);
+    const fotos = m.fotos.filter(f => f.src && f.w && f.h);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(13);
+    const kop = doc.splitTextToSize(m.adres || "Onbekende plek", CW - 12);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(10);
+    const velden = [];
+    if (m.soorten.length) velden.push(["Probleem", m.soorten.join(", ")]);
+    if (m.tekst) velden.push(["Toelichting", m.tekst]);
+    if (m.nummer) velden.push(["Nummer bak", m.nummer]);
+    if (m.lat != null) velden.push(["Locatie", `${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}${m.acc ? `  (± ${Math.round(m.acc)} m)` : ""}   ·   Open in Google Maps`, mapsUrl(m.lat, m.lon)]);
+    const vr = velden.map(([l, w, link]) => [l, link ? [w] : doc.splitTextToSize(w, CW - 30), link]);
+    // foto's: één rij, max 62 mm hoog, samen niet breder dan de pagina
+    let fh = fotos.length ? 62 : 0; const gap = 4;
+    if (fotos.length) { const br = fotos.reduce((t, f) => t + f.w / f.h, 0); fh = Math.min(fh, (CW - gap * (fotos.length - 1)) / br); }
+    const hoogte = kop.length * 5.6 + 6 + vr.reduce((t, [, r]) => t + r.length * 4.6 + 1.4, 0) + (fh ? fh + 4 : 0) + 6;
+    if (y + hoogte > H - 16) { doc.addPage(); y = 20; }
+    else if (i > 0 || y > 60) { doc.setDrawColor(215, 225, 217); doc.setLineWidth(0.3); doc.line(M, y - 7.5, W - M, y - 7.5); }
+    // kop met nummer
+    doc.setFillColor(...groen); doc.circle(M + 3.5, y - 1.4, 3.5, "F");
+    doc.setTextColor(255); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text(String(i + 1), M + 3.5, y, { align: "center" });
+    doc.setTextColor(0); doc.setFontSize(13); doc.text(kop, M + 10, y); y += kop.length * 5.6;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...grijs);
+    doc.text(`${tijd(m.ts)} uur${melders.length > 1 && m.melder ? "   ·   gemeld door " + m.melder : ""}`, M + 10, y); y += 6;
+    doc.setFontSize(10);
+    vr.forEach(([l, r, link]) => {
+      doc.setTextColor(...grijs); doc.setFont("helvetica", "bold"); doc.text(l, M, y);
       doc.setFont("helvetica", "normal");
-      const regels = doc.splitTextToSize(waarde, CW - 32);
-      if (link) { doc.setTextColor(20, 90, 180); doc.textWithLink(regels[0], M + 32, y, { url: link }); doc.setTextColor(0); }
-      else doc.text(regels, M + 32, y);
-      y += Math.max(1, regels.length) * 4.8 + 1.5;
-    };
-    if (m.soorten.length) veld("Probleem", m.soorten.join(", "));
-    if (m.tekst) veld("Toelichting", m.tekst);
-    if (m.lat != null) veld("Coördinaten", `${m.lat.toFixed(6)}, ${m.lon.toFixed(6)}${m.acc ? `  (± ${Math.round(m.acc)} m)` : ""}`);
-    if (m.lat != null) veld("Kaart", "Open in Google Maps", mapsUrl(m.lat, m.lon));
-    y += 3;
-    // foto's
-    const fotos = m.fotos.filter(f => f.src);
-    const n = fotos.length; if (!n) return;
-    const ruimte = H - M - y;
-    if (n === 1) {
-      const f = fotos[0]; const k = Math.min(CW / f.w, ruimte / f.h);
-      doc.addImage(f.src, "JPEG", M + (CW - f.w * k) / 2, y, f.w * k, f.h * k, undefined, "FAST");
-    } else {
-      const kol = 2, gap = 4, cw = (CW - gap) / kol;
-      const rijen = Math.ceil(n / kol), rh = (ruimte - gap * (rijen - 1)) / rijen;
-      fotos.forEach((f, j) => {
-        const k = Math.min(cw / f.w, rh / f.h);
-        const x0 = M + (j % kol) * (cw + gap), y0 = y + Math.floor(j / kol) * (rh + gap);
-        doc.addImage(f.src, "JPEG", x0 + (cw - f.w * k) / 2, y0, f.w * k, f.h * k, undefined, "FAST");
-      });
+      if (link) { doc.setTextColor(20, 90, 180); doc.textWithLink(r[0], M + 30, y, { url: link }); }
+      else { doc.setTextColor(0); doc.text(r, M + 30, y); }
+      y += r.length * 4.6 + 1.4;
+    });
+    doc.setTextColor(0);
+    if (fh) {
+      y += 2; let x = M;
+      fotos.forEach(f => { const w = f.w / f.h * fh; doc.addImage(f.src, "JPEG", x, y, w, fh, undefined, "FAST"); x += w + gap; });
+      y += fh + 2;
     }
+    y += 10;
   });
   const tot = doc.getNumberOfPages();
   for (let p = 1; p <= tot; p++) { doc.setPage(p); doc.setFontSize(8); doc.setTextColor(...grijs);
