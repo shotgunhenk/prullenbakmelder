@@ -137,14 +137,15 @@ const HEX = /^[a-f0-9]{64}$/;
 let mtoken = Q.get("m") || "";   // vaste link van de monteur
 try { if (!HEX.test(mtoken)) mtoken = localStorage.getItem("pbMonteur") || ""; } catch (e) {}
 if (!HEX.test(mtoken)) mtoken = "";
-const lijstUrl = () => "monteur.html?m=" + mtoken;
+const BEKIJK = Q.get("bekijk") ? "&bekijk=1" : "";   // kantoor kijkt mee: telt niet als "geopend door de monteur"
+const lijstUrl = () => "monteur.html?m=" + mtoken + BEKIJK;
 const CFG = window.PB_CONFIG || {};
 const sb = window.supabase && CFG.supabaseUrl ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false } }) : null;
 let gekozen = null, foto = null;
 
 async function vraag(body) {
   if (window.WB_MOCK) return window.WB_MOCK(body);   // alleen voor testen
-  const { data, error } = await sb.functions.invoke("werkbon", { body: { token, ...body } });
+  const { data, error } = await sb.functions.invoke("werkbon", { body: { token, ...(BEKIJK ? { bekijk: true } : {}), ...body } });
   if (error) { let f = "Er ging iets mis. Probeer het opnieuw."; try { f = (await error.context.json()).fout || f; } catch (e) { if (!navigator.onLine) f = "Geen internet. Probeer het zo opnieuw."; } throw new Error(f); }
   return data;
 }
@@ -175,13 +176,13 @@ function toon(d) {
 const OPEN = ["verstuurd", "gezien", "onderweg"];
 async function laadLijst() {
   const d = await vraag({ monteur: mtoken });
-  try { localStorage.setItem("pbMonteur", mtoken); } catch (e) {}
+  if (!Q.get("bekijk")) try { localStorage.setItem("pbMonteur", mtoken); } catch (e) {}   // kantoor kijkt mee: niet onthouden
   $("#laden").hidden = true; $("#fout").hidden = true; $("#lijst").hidden = false;
   document.title = "Mijn klussen · AREA"; $("#nr").textContent = ""; document.querySelector("header h1").textContent = "Mijn klussen";
   $("#hallo").textContent = "Hallo " + (d.monteur.naam || "") + "!";
   const open = d.klussen.filter(k => OPEN.includes(k.status)), af = d.klussen.filter(k => !OPEN.includes(k.status));
   $("#lijstSub").textContent = open.length ? `Je hebt ${open.length} open ${open.length === 1 ? "klus" : "klussen"}. Tik op een klus om hem te openen en af te melden.` : "Je hebt geen open klussen. Lekker bezig!";
-  const kaart = k => `<a class="klus${OPEN.includes(k.status) ? "" : k.status === "niet_gelukt" ? " af mis" : " af"}" href="monteur.html?m=${mtoken}&t=${esc(k.token)}">
+  const kaart = k => `<a class="klus${OPEN.includes(k.status) ? "" : k.status === "niet_gelukt" ? " af mis" : " af"}" href="monteur.html?m=${mtoken}&t=${esc(k.token)}${BEKIJK}">
       <b>${esc(k.adres || "Onbekende plek")}</b>
       <div class="sub"><span>${esc(k.soorten.join(", ") || "melding")}${k.bak ? " · bak " + esc(k.bak) : ""}</span><span class="status">${esc(STATUS[k.status] || k.status)}</span></div>
       <div class="sub"><span>Werkbon ${esc(k.nummer)} · ${esc(wanneer(k.created_at))}</span></div>

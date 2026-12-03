@@ -515,7 +515,7 @@ function toon(kaartPassen = true) {
   const soort = $("#fSoort").value, melder = $("#fMelder").value, status = $("#fStatus").value, q = $("#fZoek").value.trim().toLowerCase();
   const dorp = $("#fDorp").value;
   const basis = rijen.filter(r => (!soort || r.soorten.includes(soort)) && (!melder || r.melder === melder)
-    && (!status || (status.startsWith("wb_") ? wbFilter(r, status) : status === "monteur" ? !!r.monteur : (status === "verstuurd") === !!r.verstuurd))
+    && (!status || (status.startsWith("wb_") ? wbFilter(r, status) : status === "monteur" ? !!r.monteur : status === "open" ? !r.verstuurd && werkbonnen.get(r.id)?.status !== "voldaan" : !!r.verstuurd))
     && (!q || [r.adres, dorpVan(r), r.tekst, r.nummer, r.melder, ...r.soorten].join(" ").toLowerCase().includes(q)));
   gefilterd = dorp ? basis.filter(r => dorpVan(r) === dorp) : basis;
   tekenDorpen(basis);
@@ -690,7 +690,7 @@ async function toonWerkbon(r) {
   vak.innerHTML = `<div class="wbkop"><b>Werkbon ${esc(w.nummer)}</b> · ${esc(w.monteur)} <span class="st wb wb-${w.status}">${esc(WBS[w.status] || w.status)}</span></div>
     <ul class="wblog">${(log || []).map(l => `<li><b>${esc(WBS[l.status] || l.status)}</b> <span class="hint">${esc(datumKort(l.created_at))} ${tijd(l.created_at)}</span>${l.opmerking ? `<div>${esc(l.opmerking)}</div>` : ""}${l.foto && urlVan(l.foto) ? `<a href="${esc(urlVan(l.foto))}" target="_blank" rel="noopener"><img alt="Foto van de monteur" src="${esc(urlVan(l.foto))}"></a>` : ""}</li>`).join("")
       || `<li class="hint">Verstuurd op ${esc(datumKort(w.created_at))} ${tijd(w.created_at)}; de monteur heeft de link nog niet geopend.</li>`}</ul>
-    <div class="acties">${w.status !== "ingetrokken" ? `<button class="klein" id="wbKopieer">🔗 Link van de monteur kopiëren</button><a class="btn klein" href="${esc(wbLink(w))}" target="_blank" rel="noopener">Monteurspagina bekijken</a>
+    <div class="acties">${w.status !== "ingetrokken" ? `<button class="klein" id="wbKopieer">🔗 Link van de monteur kopiëren</button><a class="btn klein" href="${esc(wbLink(w))}&bekijk=1" target="_blank" rel="noopener">Monteurspagina bekijken</a>
       <button class="ghost klein" id="wbIntrek">Werkbon intrekken</button>` : ""}</div>`;
   $("#wbKopieer") && ($("#wbKopieer").onclick = async () => { try { await navigator.clipboard.writeText(wbLink(w)); $("#wbKopieer").textContent = "✓ Gekopieerd"; } catch (e) { prompt("Kopieer de link:", wbLink(w)); } });
   $("#wbIntrek") && ($("#wbIntrek").onclick = async () => {
@@ -853,7 +853,7 @@ function wisselMonteur() {
   $("#mWa").hidden = !nieuw && !m?.telefoon; $("#mMailKnop").hidden = !nieuw && !m?.email;
   $("#mFout").hidden = true;
   $("#mVast").hidden = nieuw || !m?.token;
-  if (m?.token) { $("#mVastNaam").textContent = m.naam; $("#mVastOpen").href = vasteLink(m); $("#mVastWa").hidden = !m.telefoon; $("#mVastKopieer").textContent = "🔗 Kopiëren"; }
+  if (m?.token) { $("#mVastNaam").textContent = m.naam; $("#mVastOpen").href = vasteLink(m) + "&bekijk=1"; $("#mVastWa").hidden = !m.telefoon; $("#mVastKopieer").textContent = "🔗 Kopiëren"; }
 }
 $("#mKies").onchange = wisselMonteur;
 $("#mAnnuleer").onclick = () => $("#mDialoog").close();
@@ -881,8 +881,20 @@ async function openMonteur(r) {
 let mData = null, achtergrond = false, mWerkbon = null;   // mWerkbon: { monteurId, wb } die bij dit venster al is aangemaakt
 async function werkbonVoor(r, m) {   // één werkbon per keer versturen (ook als je twee keer klikt)
   if (mWerkbon?.monteurId === m.id) return mWerkbon.wb;
-  const wb = await maakWerkbonRij(r, m); mWerkbon = { monteurId: m.id, wb }; return wb;
+  if (mWerkbon && !mWerkbon.verstuurd) ruimWerkbonOp(mWerkbon);   // andere monteur gekozen: de vorige werkbon is nooit verstuurd
+  const vorige = werkbonnen.get(r.id);
+  const wb = await maakWerkbonRij(r, m); mWerkbon = { monteurId: m.id, wb, vorige, verstuurd: false }; return wb;
 }
+/* werkbon die wel is aangemaakt maar nooit verstuurd (venster gesloten, delen geannuleerd, mail mislukt):
+   weer weghalen, anders staat hij als klus op de vaste pagina van de monteur */
+async function ruimWerkbonOp(x) {
+  if (!x?.wb) return;
+  const { data, error } = await sb.from("werkbonnen").delete().eq("id", x.wb.id).eq("status", "verstuurd").select("id");
+  if (error) await sb.from("werkbonnen").update({ status: "ingetrokken", status_at: new Date().toISOString() }).eq("id", x.wb.id).eq("status", "verstuurd");
+  if (werkbonnen.get(x.wb.melding_id)?.id === x.wb.id) { if (x.vorige && !error) werkbonnen.set(x.wb.melding_id, x.vorige); else if (!error) werkbonnen.delete(x.wb.melding_id); }
+  laatsteVersie = ""; toon(false);
+}
+$("#mDialoog").addEventListener("close", () => { if (mWerkbon && !mWerkbon.verstuurd) ruimWerkbonOp(mWerkbon); mWerkbon = null; });
 /* staat de Supabase-functie monteurmail klaar (met eigen afzender)? dan versturen we op de achtergrond */
 async function achtergrondKlaar() {
   try { const { error } = await sb.functions.invoke("monteurmail", { body: {} }); return error?.context?.status === 400; }   // 400 = ingesteld, alleen de lege test geweigerd
@@ -1078,7 +1090,7 @@ async function verstuurNaarMonteur(via) {
     if (via === "mail" && mData) {
       const nr = wb?.nummer || werkbonNummer(r), mPdf = maakWerkbon(r, mData, m, undefined, link, nr);
       const onderwerp = `Werkbon ${nr}: ${r.adres || "prullenbak"}${r.soorten.length ? " – " + r.soorten.join(", ") : ""}`;
-      const tekst = tekstVoor(r, [], `Wil je deze prullenbak bekijken / repareren? In de bijlage zit werkbon ${nr} (PDF) met de kaart- en routelink, de foto's en een blok om af te melden.`);
+      const tekst = tekstVoor(r, [], `Wil je deze prullenbak bekijken / repareren? In de bijlage zit werkbon ${nr} (PDF) met de kaart- en routelink, de foto's en een blok om af te melden.`, undefined, link);
       if (achtergrond) {   // op de achtergrond versturen via Supabase (Resend)
         knop.textContent = "Versturen…";
         const { data, error } = await sb.functions.invoke("monteurmail", { body: { melding: r.id, monteur: m.id, onderwerp, tekst, pdf: await naarBase64(mPdf), bestandsnaam: mPdf.name } });
@@ -1130,6 +1142,7 @@ $("#mWeg").onclick = async () => {
   monteurs = monteurs.filter(x => x.id !== m.id); vulMonteurKeuze();
 };
 async function zetMonteur(r, naam) {
+  if (naam && mWerkbon && mMelding === r) mWerkbon.verstuurd = true;   // deze werkbon is echt verstuurd
   const nu = new Date().toISOString();
   const { data, error } = await sb.from("meldingen").update({ monteur: naam, monteur_at: naam ? nu : null }).eq("id", r.id).select("id");
   if (error || !data?.length) { alert("Opslaan mislukt: " + (error ? error.message : "geen rechten (meer) om dit te wijzigen. Ververs de pagina.")); return; }

@@ -53,7 +53,7 @@ Deno.serve(async req => {
       if (e1) return json({ fout: e1.message }, 500);
       await sb.from("werkbonnen").update({ status: b.status, status_at: nu }).eq("id", wb.id);
       wb.status = b.status; wb.status_at = nu;
-    } else if (wb.status === "verstuurd") {   // eerste keer geopend
+    } else if (wb.status === "verstuurd" && !b.bekijk) {   // eerste keer geopend door de monteur (niet als kantoor meekijkt)
       await sb.from("werkbon_log").insert({ werkbon_id: wb.id, status: "gezien" });
       await sb.from("werkbonnen").update({ status: "gezien", status_at: nu }).eq("id", wb.id);
       wb.status = "gezien"; wb.status_at = nu;
