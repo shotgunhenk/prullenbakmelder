@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Werkbon · AREA</title>
+<meta name="theme-color" content="#008231">
+<link rel="icon" href="icon-192.png">
+<style>
+/* Werkbon voor de monteur: telefoon, grote knoppen, kleuren van AREA */
+:root{--bg:#f3f7f2;--card:#fff;--fg:#111a14;--muted:#56645b;--line:#d9e3da;--accent:#008231;--accent-fg:#fff;--accent-soft:#e2f2e5;--warn:#c5014b;--warn-soft:#fbe6ee;--font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0d120f;--card:#161d18;--fg:#e9f0ea;--muted:#9aa89f;--line:#29342c;--accent:#4cb03a;--accent-fg:#07110a;--accent-soft:#17301b;--warn:#ff6b9c;--warn-soft:#3b1426;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 var(--font);padding:env(safe-area-inset-top) max(14px,env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+main{max-width:620px;margin:0 auto}
+header{display:flex;align-items:center;gap:10px;padding:14px 0 10px;border-bottom:4px solid var(--accent);margin-bottom:14px}
+header svg{width:40px;height:28px;flex:none}
+header h1{font-size:19px;margin:0;flex:1}
+header .nr{font-size:13px;color:var(--muted);font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:15px;margin:0 0 10px;color:var(--accent);text-transform:uppercase;letter-spacing:.03em}
+.adres{font-size:20px;font-weight:700;margin:0 0 4px}
+.sub{color:var(--muted);font-size:14px}
+dl{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;margin:10px 0 0}
+dt{color:var(--muted);font-size:14px} dd{margin:0}
+.knoppen{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.btn,button{font:inherit;border:0;border-radius:12px;padding:12px 14px;min-height:48px;font-weight:600;cursor:pointer;background:var(--accent-soft);color:var(--fg);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.primary,button.primary{background:var(--accent);color:var(--accent-fg)}
+button:disabled{opacity:.5;cursor:default}
+.knoppen .btn{flex:1 1 140px}
+.opm{background:var(--warn-soft);border-left:4px solid var(--warn);border-radius:8px;padding:10px 12px;margin-top:12px}
+.opm b{color:var(--warn);font-size:13px;display:block}
+.fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.fotos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block;background:var(--bg)}
+.keus{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.keus button{min-height:64px;flex-direction:column;font-size:15px;border:2px solid transparent;background:var(--bg)}
+.keus button span{font-size:24px}
+.keus button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft)}
+textarea{width:100%;min-height:80px;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);margin-top:10px;resize:vertical}
+label.l{display:block;font-size:14px;font-weight:600;color:var(--muted);margin-top:12px}
+.mijnfoto{display:flex;gap:10px;align-items:center;margin-top:10px}
+.mijnfoto img{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.groot{width:100%;margin-top:12px;font-size:17px;min-height:54px}
+.status{display:inline-block;padding:4px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:14px}
+.tijdlijn{list-style:none;margin:0;padding:0}
+.tijdlijn li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tijdlijn li:last-child{border-bottom:0}
+.tijdlijn img{width:90px;border-radius:8px;margin-top:6px;display:block}
+.fout{color:var(--warn);font-weight:600}
+.ok{color:var(--accent);font-weight:700;font-size:17px;text-align:center;padding:10px 0}
+.leeg{text-align:center;color:var(--muted);padding:40px 10px}
+.lb{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;z-index:9}
+.lb img{max-width:100%;max-height:100%;object-fit:contain}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <svg viewBox="0 0 40 28" aria-hidden="true"><polygon points="10,0 20,10 10,20 0,10" fill="#ce0858"/><polygon points="30,0 40,10 30,20 20,10" fill="#008231"/><polygon points="20,10 30,20 10,20" fill="#c7d300"/><polygon points="10,20 30,20 20,28" fill="#46a335"/></svg>
+    <h1>Werkbon prullenbak</h1><span class="nr" id="nr"></span>
+  </header>
+  <div id="laden" class="leeg">Werkbon laden…</div>
+  <div id="fout" class="card fout" hidden></div>
+  <div id="inhoud" hidden>
+    <section class="card">
+      <div class="sub">Huidige status: <span class="status" id="status"></span></div>
+      <p class="adres" id="adres" style="margin-top:10px"></p>
+      <div class="knoppen" id="kaart"></div>
+      <dl id="gegevens"></dl>
+      <div class="opm" id="opm" hidden><b>Opmerking van kantoor</b><span id="opmTekst"></span></div>
+    </section>
+    <section class="card" id="fotoKaart" hidden>
+      <h2>Foto's van de melding</h2>
+      <div class="fotos" id="fotos"></div>
+    </section>
+    <section class="card">
+      <h2>Wat heb je gedaan?</h2>
+      <div class="keus" role="group" aria-label="Status kiezen">
+        <button type="button" data-s="onderweg"><span>🚐</span>Onderweg / bezig</button>
+        <button type="button" data-s="voldaan"><span>✅</span>Voldaan (gerepareerd / vervangen)</button>
+        <button type="button" data-s="verwijderd"><span>🗑</span>Bak verwijderd van locatie</button>
+        <button type="button" data-s="niet_gelukt"><span>⚠️</span>Niet gelukt</button>
+      </div>
+      <label class="l" for="tekst">Opmerking (optioneel)</label>
+      <textarea id="tekst" placeholder="bv. deksel vervangen, bak staat weer vast"></textarea>
+      <input type="file" id="fotoIn" accept="image/*" capture="environment" hidden>
+      <div class="mijnfoto"><button type="button" id="btnFoto">📷 Foto toevoegen</button><img id="mijnFoto" alt="Jouw foto" hidden><button type="button" id="fotoWeg" hidden>×</button></div>
+      <div class="fout" id="verstuurFout" hidden></div>
+      <button type="button" class="primary groot" id="doorgeven" disabled>Kies eerst wat je gedaan hebt</button>
+      <div class="ok" id="bedankt" hidden></div>
+    </section>
+    <section class="card">
+      <h2>Geschiedenis</h2>
+      <ul class="tijdlijn" id="tijdlijn"></ul>
+    </section>
+  </div>
+</main>
+<script src="config.js"></script>
+<script src="supabase.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = n => String(n).padStart(2, "0");
+const wanneer = ts => { const d = new Date(ts); return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" }) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+const STATUS = { verstuurd: "📨 Verstuurd", gezien: "👀 Geopend", onderweg: "🚐 Onderweg / bezig", voldaan: "✅ Voldaan", verwijderd: "🗑 Bak verwijderd", niet_gelukt: "⚠️ Niet gelukt", ingetrokken: "⛔ Ingetrokken" };
+const token = new URLSearchParams(location.search).get("t") || "";
+const CFG = window.PB_CONFIG || {};
+const sb = window.supabase && CFG.supabaseUrl ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false } }) : null;
+let gekozen = null, foto = null;
+
+async function vraag(body) {
+  if (window.WB_MOCK) return window.WB_MOCK(body);   // alleen voor testen
+  const { data, error } = await sb.functions.invoke("werkbon", { body: { token, ...body } });
+  if (error) { let f = "Er ging iets mis. Probeer het opnieuw."; try { f = (await error.context.json()).fout || f; } catch (e) { if (!navigator.onLine) f = "Geen internet. Probeer het zo opnieuw."; } throw new Error(f); }
+  return data;
+}
+function fout(t) { $("#laden").hidden = true; $("#inhoud").hidden = true; $("#fout").textContent = t; $("#fout").hidden = false; }
+function toon(d) {
+  const w = d.werkbon, m = d.melding;
+  $("#laden").hidden = true; $("#inhoud").hidden = false;
+  $("#nr").textContent = w.nummer; document.title = `Werkbon ${w.nummer} · AREA`;
+  $("#status").textContent = STATUS[w.status] || w.status;
+  $("#adres").textContent = m.adres || "Onbekende plek";
+  const loc = m.lat != null && m.lon != null;
+  $("#kaart").innerHTML = loc ? `<a class="btn primary" href="https://www.google.com/maps/dir/?api=1&destination=${m.lat.toFixed(6)},${m.lon.toFixed(6)}" target="_blank" rel="noopener">🧭 Navigeer erheen</a>
+    <a class="btn" href="https://www.google.com/maps/search/?api=1&query=${m.lat.toFixed(6)},${m.lon.toFixed(6)}" target="_blank" rel="noopener">🗺 Kaart</a>` : "";
+  const rij = (k, v) => v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : "";
+  $("#gegevens").innerHTML = rij("Probleem", m.soorten.join(", ")) + rij("Toelichting", m.tekst) + rij("Nummer bak", m.nummer)
+    + rij("Gemeld", wanneer(m.ts) + (m.melder ? " door " + m.melder : "")) + rij("Monteur", w.monteur) + rij("Werkbon sinds", wanneer(w.created_at));
+  $("#opm").hidden = !w.opmerking; $("#opmTekst").textContent = w.opmerking ? " " + w.opmerking : "";
+  $("#fotoKaart").hidden = !d.fotos.length;
+  $("#fotos").innerHTML = ""; d.fotos.forEach(u => { const i = document.createElement("img"); i.src = u; i.alt = "Foto van de melding"; i.onclick = () => groot(u); $("#fotos").append(i); });
+  const tl = $("#tijdlijn"); tl.innerHTML = "";
+  d.log.slice().reverse().forEach(l => { const li = document.createElement("li");
+    li.innerHTML = `<b>${esc(STATUS[l.status] || l.status)}</b> · <span class="sub">${esc(wanneer(l.created_at))}</span>${l.opmerking ? `<div>${esc(l.opmerking)}</div>` : ""}`;
+    if (l.foto) { const i = document.createElement("img"); i.src = l.foto; i.alt = "Foto van de monteur"; i.onclick = () => groot(l.foto); li.append(i); }
+    tl.append(li); });
+  if (!d.log.length) tl.innerHTML = `<li class="sub">Nog niets doorgegeven.</li>`;
+}
+function groot(u) { const d = document.createElement("div"); d.className = "lb"; const i = document.createElement("img"); i.src = u; d.append(i); d.onclick = () => d.remove(); document.body.append(d); }
+
+document.querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
+  gekozen = b.dataset.s; document.querySelectorAll("[data-s]").forEach(x => x.setAttribute("aria-pressed", x === b));
+  $("#doorgeven").disabled = false; $("#doorgeven").textContent = "Doorgeven aan kantoor"; $("#bedankt").hidden = true;
+});
+$("#btnFoto").onclick = () => $("#fotoIn").click();
+$("#fotoIn").onchange = async () => {
+  const f = $("#fotoIn").files[0]; $("#fotoIn").value = ""; if (!f) return;
+  try { foto = await verklein(f); $("#mijnFoto").src = foto; $("#mijnFoto").hidden = $("#fotoWeg").hidden = false; $("#btnFoto").textContent = "📷 Andere foto"; }
+  catch (e) { alert("Foto kon niet gelezen worden"); }
+};
+$("#fotoWeg").onclick = () => { foto = null; $("#mijnFoto").hidden = $("#fotoWeg").hidden = true; $("#btnFoto").textContent = "📷 Foto toevoegen"; };
+$("#doorgeven").onclick = async () => {
+  if (!gekozen) return;
+  const b = $("#doorgeven"); b.disabled = true; b.textContent = "Bezig met doorgeven…"; $("#verstuurFout").hidden = true;
+  try {
+    const d = await vraag({ actie: "status", status: gekozen, opmerking: $("#tekst").value.trim(), foto });
+    toon(d); $("#tekst").value = ""; $("#fotoWeg").onclick(); gekozen = null;
+    document.querySelectorAll("[data-s]").forEach(x => x.setAttribute("aria-pressed", false));
+    b.textContent = "Kies eerst wat je gedaan hebt";
+    $("#bedankt").textContent = "✓ Doorgegeven aan kantoor. Bedankt!"; $("#bedankt").hidden = false;
+  } catch (e) { $("#verstuurFout").textContent = e.message; $("#verstuurFout").hidden = false; b.disabled = false; b.textContent = "Opnieuw proberen"; }
+};
+async function verklein(file, max = 1400) {
+  let bron;
+  try { bron = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch (e) { const u = URL.createObjectURL(file);
+    try { bron = await new Promise((ok, mis) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mis; i.src = u; }); } finally { URL.revokeObjectURL(u); } }
+  const k = Math.min(1, max / Math.max(bron.width, bron.height));
+  const c = document.createElement("canvas"); c.width = Math.round(bron.width * k); c.height = Math.round(bron.height * k);
+  c.getContext("2d").drawImage(bron, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.72);
+}
+(async () => {
+  if (!/^[a-f0-9]{64}$/.test(token)) return fout("Deze link klopt niet. Open de link uit de mail of WhatsApp van kantoor opnieuw.");
+  if (!sb && !window.WB_MOCK) return fout("De pagina kon niet laden. Probeer het opnieuw.");
+  try { toon(await vraag({})); } catch (e) { fout(e.message); }
+})();
+</script>
+</body>
+</html>
