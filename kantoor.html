@@ -90,6 +90,7 @@ td .sub{color:var(--muted);font-size:12px}
 .leaflet-container{font:inherit}
 .st.monteur{color:var(--accent)}
 button.danger{background:var(--warn-soft);color:var(--warn)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--accent);color:var(--accent-fg);font-weight:600;padding:12px 18px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.3);z-index:9999;max-width:90vw}
 .kopknoppen{display:flex;align-items:center;gap:6px;flex:none}
 .detail button.klein{font-size:12px;padding:5px 10px}
 dialog.monteur{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);padding:20px;width:min(460px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(0,0,0,.35)}
@@ -793,16 +794,27 @@ async function openMonteur(r) {
   $("#mDialoog").showModal();
   // PDF alvast maken, dan kan hij bij de klik op E-mail meteen mee
   mPdf = null; const knop = $("#mMailKnop"); knop.disabled = true; knop.textContent = "PDF maken…";
-  try { const f = await maakMeldingPdf(r); if (mMelding === r) mPdf = f; }
-  catch (e) { console.warn("PDF niet gemaakt", e); }
+  const [f, ach] = await Promise.all([maakMeldingPdf(r).catch(e => { console.warn("PDF niet gemaakt", e); return null; }), achtergrondKlaar()]);
   if (mMelding !== r) return;
-  knop.disabled = false; knop.textContent = mPdf ? "📎 E-mail met PDF" : "E-mail";
+  mPdf = f; achtergrond = ach && !!f;
+  knop.disabled = false; knop.textContent = achtergrond ? "📧 Mail PDF naar monteur" : mPdf ? "📎 E-mail met PDF" : "E-mail";
   $("#mUitleg").textContent = !mPdf ? "De monteur krijgt de plek, het probleem, een kaartlink en links naar de foto's (7 dagen geldig)."
+    : achtergrond ? "De mail met de PDF (plek, probleem, kaartlink en foto's) wordt meteen verstuurd. Antwoordt de monteur, dan komt dat bij jou."
     : deelMetBijlage(mPdf) ? "Er gaat een PDF mee met de plek, het probleem, de kaartlink en de foto's. In het deelmenu kies je Mail; het adres van de monteur staat dan op het klembord (plakken bij Aan)."
     : "Er gaat een PDF mee met de plek, het probleem, de kaartlink en de foto's. De PDF komt in je map Downloads: sleep hem in de mail die opengaat.";
 }
 /* ---------- PDF van één melding (voor de monteur) ---------- */
-let mPdf = null;
+let mPdf = null, achtergrond = false;
+/* staat de Supabase-functie monteurmail klaar (met eigen afzender)? dan versturen we op de achtergrond */
+async function achtergrondKlaar() {
+  try { const { error } = await sb.functions.invoke("monteurmail", { body: {} }); return error?.context?.status === 400; }   // 400 = ingesteld, alleen de lege test geweigerd
+  catch (e) { return false; }
+}
+async function naarBase64(file) {
+  const b = new Uint8Array(await file.arrayBuffer()); let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
 const deelMetBijlage = f => !!navigator.canShare?.({ files: [f] });
 const naarDataUrl = blob => new Promise((ok, mis) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mis; r.readAsDataURL(blob); });
 let logoData;
@@ -871,6 +883,10 @@ async function monteurVoorVersturen() {
   if (error) { toonFout("Monteur opslaan mislukt: " + error.message); return null; }
   monteurs.push(data); vulMonteurKeuze(data.id); return data;
 }
+function meld(t) {
+  const el = document.createElement("div"); el.className = "toast"; el.setAttribute("role", "status"); el.textContent = t; document.body.append(el);
+  setTimeout(() => el.remove(), 5000);
+}
 function toonFout(t) { $("#mFout").textContent = t; $("#mFout").hidden = false; }
 async function berichtVoor(r, intro, opm) {
   const paden = r.fotos.map(f => f.path).filter(Boolean);
@@ -909,6 +925,17 @@ async function verstuurNaarMonteur(via) {
     if (via === "mail" && mPdf) {
       const onderwerp = `Prullenbak: ${r.adres || "melding"}${r.soorten.length ? " – " + r.soorten.join(", ") : ""}`;
       const tekst = tekstVoor(r, [], "Wil je deze prullenbak bekijken / repareren? Alles staat in de PDF in de bijlage (met foto's).");
+      if (achtergrond) {   // op de achtergrond versturen via Supabase (Resend)
+        knop.textContent = "Versturen…";
+        const { data, error } = await sb.functions.invoke("monteurmail", { body: { melding: r.id, monteur: m.id, tekst, pdf: await naarBase64(mPdf), bestandsnaam: mPdf.name } });
+        knop.textContent = "📧 Mail PDF naar monteur";
+        if (error || !data?.verstuurd) {
+          let fout = error?.message || "onbekende fout"; try { const j = await error.context.json(); fout = j.fout + (j.resend ? " (" + j.resend + ")" : ""); } catch (e) {}
+          return toonFout("Versturen mislukt: " + fout);
+        }
+        try { localStorage.setItem("laatsteMonteur", m.id); } catch (e) {}
+        await zetMonteur(r, m.naam); $("#mDialoog").close(); meld(`✓ Gemaild naar ${m.naam} (${m.email}), met PDF.`); return;
+      }
       if (deelMetBijlage(mPdf)) {
         navigator.clipboard?.writeText(m.email).catch(() => {});   // adres op het klembord: in Mail plakken bij Aan
         try { await navigator.share({ files: [mPdf], title: onderwerp, text: tekst }); }
