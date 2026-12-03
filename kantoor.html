@@ -66,7 +66,7 @@ td .adr{font-weight:600}
 td .sub{color:var(--muted);font-size:12px}
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin:1px 3px 1px 0}
 .st{font-size:12px;font-weight:600;white-space:nowrap}
-.st.open{color:var(--open)} .st.ok{color:var(--muted)}
+.st.open{color:var(--open)} .st.ok{color:var(--muted)} .st.voldaan{color:var(--ok);font-size:13px}
 .leeg{padding:40px 20px;text-align:center;color:var(--muted)}
 
 .rechts{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line)}
@@ -540,7 +540,7 @@ function toon(kaartPassen = true) {
       <td><div class="adr">${esc(r.adres || "Onbekende plek")}</div><div class="sub">${esc([r.nummer && "bak " + r.nummer, r.tekst].filter(Boolean).join(" · "))}</div></td>
       <td>${r.soorten.map(s => `<span class="tag">${esc(s)}</span>`).join("")}</td>
       <td class="col-hide">${esc(r.melder)}</td>
-      <td>${r.verstuurd ? `<span class="st ok">Verstuurd</span>` : `<span class="st open">Open</span>`}${r.monteur ? `<div class="st monteur">🔧 ${esc(r.monteur)}</div>` : ""}${werkbonnen.get(r.id) ? `<div class="st wb wb-${werkbonnen.get(r.id).status}">${esc(WBS[werkbonnen.get(r.id).status] || "")}</div>` : ""}</td>`;
+      <td>${statusCel(r)}</td>`;
     tr.onclick = () => kies(r.id, true);
     tb.append(tr);
   }
@@ -622,7 +622,7 @@ async function toonDetail() {
     <div>${r.soorten.map(s => `<span class="tag">${esc(s)}</span>`).join("")}</div>
     <dl>${r.tekst ? `<dt>Toelichting</dt><dd>${esc(r.tekst)}</dd>` : ""}${r.nummer ? `<dt>Nummer bak</dt><dd>${esc(r.nummer)}</dd>` : ""}
       <dt>Locatie</dt><dd>${heeftLoc ? `${r.lat.toFixed(5)}, ${r.lon.toFixed(5)}${r.acc ? ` (± ${Math.round(r.acc)} m)` : ""}` : "Geen GPS-locatie"}</dd>
-      <dt>Status</dt><dd>${r.verstuurd ? "Verstuurd naar de gemeente" : "Nog niet verstuurd"}</dd>
+      <dt>Status</dt><dd>${werkbonnen.get(r.id)?.status === "voldaan" ? "✅ Voldaan" : r.verstuurd ? "Verstuurd naar de gemeente" : "Nog niet verstuurd"}</dd>
       ${r.monteur ? `<dt>Monteur</dt><dd>🔧 ${esc(r.monteur)}${r.monteur_at ? ", gestuurd op " + esc(datumKort(r.monteur_at)) + " " + tijd(r.monteur_at) : ""}</dd>` : ""}</dl>
     <div class="wbvak" id="dWerkbon" hidden></div>
     <div class="fotos" id="dFotos">${r.fotos.map(f => `<a target="_blank" rel="noopener" data-path="${esc(f.path)}"><img alt="Foto van de melding"></a>`).join("")}</div>
@@ -650,6 +650,14 @@ let werkbonnen = new Map();   // melding_id -> nieuwste werkbon
 const WBS = { verstuurd: "📨 Werkbon verstuurd", gezien: "👀 Werkbon geopend", onderweg: "🚐 Onderweg / bezig", voldaan: "✅ Voldaan", verwijderd: "🗑 Bak verwijderd", niet_gelukt: "⚠️ Niet gelukt", ingetrokken: "⛔ Ingetrokken" };
 const wbFilter = (r, f) => { const s = werkbonnen.get(r.id)?.status;
   return f === "wb_open" ? ["verstuurd", "gezien", "onderweg"].includes(s) : f === "wb_klaar" ? ["voldaan", "verwijderd"].includes(s) : s === "niet_gelukt"; };
+/* statuskolom: is de bak gerepareerd (monteur meldde voldaan), dan alleen "Voldaan" */
+function statusCel(r) {
+  const w = werkbonnen.get(r.id);
+  if (w?.status === "voldaan") return `<span class="st voldaan">✅ Voldaan</span>`;
+  return (r.verstuurd ? `<span class="st ok">Verstuurd</span>` : `<span class="st open">Open</span>`)
+    + (r.monteur ? `<div class="st monteur">🔧 ${esc(r.monteur)}</div>` : "")
+    + (w ? `<div class="st wb wb-${w.status}">${esc(WBS[w.status] || "")}</div>` : "");
+}
 const wbLink = w => new URL("monteur.html?t=" + w.token, location.href).href;
 const vasteLink = m => new URL("monteur.html?m=" + m.token, location.href).href;   // vaste link van de monteur (al zijn klussen)
 async function laadWerkbonnen(ids) {
