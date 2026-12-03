@@ -248,14 +248,14 @@ dialog.monteur details ul{margin:6px 0;padding-left:18px}
         <button type="button" id="mBewaar" style="margin-top:8px">Monteur opslaan (zonder te versturen)</button>
       </div>
       <label class="f">Extra opmerking voor de monteur (optioneel)<textarea id="mOpm" placeholder="bv. graag deze week vervangen"></textarea></label>
-      <div class="klein">De monteur krijgt de plek, het probleem, een kaartlink en links naar de foto's (7 dagen geldig).</div>
+      <div class="klein" id="mUitleg">De monteur krijgt de plek, het probleem, een kaartlink en links naar de foto's (7 dagen geldig).</div>
       <div class="fout" id="mFout" hidden></div>
       <div class="knoppen">
         <button type="button" class="ghost" id="mWeg" hidden>Monteur verwijderen</button>
         <span style="flex:1"></span>
         <button type="button" id="mAnnuleer">Annuleren</button>
         <button type="button" id="mWa" hidden>WhatsApp</button>
-        <button type="button" class="primary" id="mMailKnop">E-mail</button>
+        <button type="button" class="primary" id="mMailKnop">📎 E-mail met PDF</button>
       </div>
     </div>
   </form>
@@ -300,6 +300,7 @@ dialog.monteur details ul{margin:6px 0;padding-left:18px}
 
 <script src="config.js"></script>
 <script src="supabase.js"></script>
+<script src="jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 "use strict";
@@ -790,6 +791,76 @@ async function openMonteur(r) {
   const vorige = monteurs.find(m => m.naam === r.monteur);
   vulMonteurKeuze(vorige?.id || localStorage.getItem("laatsteMonteur"));
   $("#mDialoog").showModal();
+  // PDF alvast maken, dan kan hij bij de klik op E-mail meteen mee
+  mPdf = null; const knop = $("#mMailKnop"); knop.disabled = true; knop.textContent = "PDF maken…";
+  try { const f = await maakMeldingPdf(r); if (mMelding === r) mPdf = f; }
+  catch (e) { console.warn("PDF niet gemaakt", e); }
+  if (mMelding !== r) return;
+  knop.disabled = false; knop.textContent = mPdf ? "📎 E-mail met PDF" : "E-mail";
+  $("#mUitleg").textContent = !mPdf ? "De monteur krijgt de plek, het probleem, een kaartlink en links naar de foto's (7 dagen geldig)."
+    : deelMetBijlage(mPdf) ? "Er gaat een PDF mee met de plek, het probleem, de kaartlink en de foto's. In het deelmenu kies je Mail; het adres van de monteur staat dan op het klembord (plakken bij Aan)."
+    : "Er gaat een PDF mee met de plek, het probleem, de kaartlink en de foto's. De PDF komt in je map Downloads: sleep hem in de mail die opengaat.";
+}
+/* ---------- PDF van één melding (voor de monteur) ---------- */
+let mPdf = null;
+const deelMetBijlage = f => !!navigator.canShare?.({ files: [f] });
+const naarDataUrl = blob => new Promise((ok, mis) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mis; r.readAsDataURL(blob); });
+let logoData;
+async function laadLogo() {
+  if (logoData === undefined) { try { const r = await fetch("logo-area.jpg"); logoData = r.ok ? await naarDataUrl(await r.blob()) : null; } catch (e) { logoData = null; } }
+  return logoData;
+}
+async function fotoVoorPdf(f) {
+  const u = urlVan(f.path); if (!u) return null;
+  const src = await naarDataUrl(await (await fetch(u)).blob());
+  let w = f.w, h = f.h;
+  if (!w || !h) { const i = new Image(); i.src = src; await i.decode(); w = i.naturalWidth; h = i.naturalHeight; }
+  return { src, w, h };
+}
+async function maakMeldingPdf(r) {
+  await signUrls(r.fotos.map(f => f.path));
+  const [logo, ...fotos] = await Promise.all([laadLogo(), ...r.fotos.filter(f => f.path).map(f => fotoVoorPdf(f).catch(() => null))]);
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: "mm", format: "a4" });
+  const W = 210, H = 297, M = 15, CW = W - 2 * M, groen = [0, 130, 49], roze = [197, 1, 75], grijs = [93, 107, 98];
+  const lang = new Date(r.ts).toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  if (logo) { try { doc.addImage(logo, "JPEG", M, 9, 40, 40 * 288 / 646); } catch (e) {} }
+  doc.setTextColor(...groen); doc.setFont("helvetica", "bold"); doc.setFontSize(17); doc.text("Melding prullenbak", W - M, 15, { align: "right" });
+  doc.setTextColor(0); doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.text(lang.charAt(0).toUpperCase() + lang.slice(1) + ", " + tijd(r.ts) + " uur", W - M, 21.5, { align: "right" });
+  if (r.melder) { doc.setTextColor(...grijs); doc.text("Gemeld door " + r.melder, W - M, 27, { align: "right" }); }
+  doc.setFillColor(...groen); doc.rect(0, 32, W, 2.2, "F"); doc.setFillColor(...roze); doc.rect(M, 32, 30, 2.2, "F");
+  let y = 45;
+  doc.setTextColor(0); doc.setFont("helvetica", "bold"); doc.setFontSize(15);
+  const kop = doc.splitTextToSize(r.adres || "Onbekende plek", CW); doc.text(kop, M, y); y += kop.length * 6.5 + 3;
+  doc.setFontSize(10);
+  const veld = (label, waarde, link) => {
+    if (!waarde) return;
+    doc.setFont("helvetica", "bold"); doc.setTextColor(0); doc.text(label, M, y); doc.setFont("helvetica", "normal");
+    const regels = doc.splitTextToSize(String(waarde), CW - 32);
+    if (link) { doc.setTextColor(20, 90, 180); doc.textWithLink(regels[0], M + 32, y, { url: link }); doc.setTextColor(0); } else doc.text(regels, M + 32, y);
+    y += Math.max(1, regels.length) * 4.8 + 1.5;
+  };
+  const heeftLoc = r.lat != null && r.lon != null;
+  veld("Probleem", r.soorten.join(", "));
+  veld("Toelichting", r.tekst);
+  veld("Nummer bak", r.nummer);
+  if (heeftLoc) { veld("Coördinaten", `${r.lat.toFixed(6)}, ${r.lon.toFixed(6)}${r.acc ? `  (± ${Math.round(r.acc)} m)` : ""}`); veld("Kaart", "Open in Google Maps", mapsUrl(r.lat, r.lon)); }
+  y += 3;
+  const goed = fotos.filter(Boolean);
+  let ruimte = H - M - 6 - y;
+  if (goed.length && ruimte < 80) { doc.addPage(); y = 18; ruimte = H - M - 6 - y; }
+  if (goed.length === 1) {
+    const f = goed[0], k = Math.min(CW / f.w, ruimte / f.h);
+    doc.addImage(f.src, "JPEG", M + (CW - f.w * k) / 2, y, f.w * k, f.h * k, undefined, "FAST");
+  } else if (goed.length) {
+    const kol = 2, gap = 4, cw = (CW - gap) / kol, rijen = Math.ceil(goed.length / kol), rh = (ruimte - gap * (rijen - 1)) / rijen;
+    goed.forEach((f, j) => { const k = Math.min(cw / f.w, rh / f.h), x0 = M + (j % kol) * (cw + gap), y0 = y + Math.floor(j / kol) * (rh + gap);
+      doc.addImage(f.src, "JPEG", x0 + (cw - f.w * k) / 2, y0, f.w * k, f.h * k, undefined, "FAST"); });
+  }
+  const tot = doc.getNumberOfPages();
+  for (let p = 1; p <= tot; p++) { doc.setPage(p); doc.setFontSize(8); doc.setTextColor(...grijs);
+    doc.text(`Pagina ${p} van ${tot}`, W - M, H - 8, { align: "right" }); doc.text("AREA · Melding prullenbak", M, H - 8); }
+  const plek = (r.adres || "melding").split(",")[0].normalize("NFD").replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-").slice(0, 40) || "melding";
+  return new File([doc.output("blob")], `prullenbak-${r.dag}-${plek}.pdf`, { type: "application/pdf" });
 }
 /* nieuwe monteur eerst opslaan, anders de gekozen teruggeven */
 async function monteurVoorVersturen() {
@@ -801,10 +872,14 @@ async function monteurVoorVersturen() {
   monteurs.push(data); vulMonteurKeuze(data.id); return data;
 }
 function toonFout(t) { $("#mFout").textContent = t; $("#mFout").hidden = false; }
-async function berichtVoor(r, intro = "Wil je deze prullenbak bekijken / repareren?", opm = $("#mOpm").value.trim()) {
-  const heeftLoc = r.lat != null && r.lon != null, paden = r.fotos.map(f => f.path).filter(Boolean);
+async function berichtVoor(r, intro, opm) {
+  const paden = r.fotos.map(f => f.path).filter(Boolean);
   let links = [];
   if (paden.length) { try { const { data } = await sb.storage.from("fotos").createSignedUrls(paden, 7 * 24 * 3600); links = (data || []).map(d => d.signedUrl).filter(Boolean); } catch (e) {} }
+  return tekstVoor(r, links, intro, opm);
+}
+function tekstVoor(r, links, intro = "Wil je deze prullenbak bekijken / repareren?", opm = $("#mOpm").value.trim()) {
+  const heeftLoc = r.lat != null && r.lon != null;
   return [
     "Hallo,", "", intro, "",
     `Plek: ${r.adres || "onbekend"}`,
@@ -830,7 +905,23 @@ async function verstuurNaarMonteur(via) {
     const m = await monteurVoorVersturen(); if (!m) return;
     if (via === "mail" && !m.email) return toonFout("Deze monteur heeft geen e-mailadres.");
     if (via === "wa" && !m.telefoon) return toonFout("Deze monteur heeft geen telefoonnummer.");
-    const r = mMelding, tekst = await berichtVoor(r);
+    const r = mMelding;
+    if (via === "mail" && mPdf) {
+      const onderwerp = `Prullenbak: ${r.adres || "melding"}${r.soorten.length ? " – " + r.soorten.join(", ") : ""}`;
+      const tekst = tekstVoor(r, [], "Wil je deze prullenbak bekijken / repareren? Alles staat in de PDF in de bijlage (met foto's).");
+      if (deelMetBijlage(mPdf)) {
+        navigator.clipboard?.writeText(m.email).catch(() => {});   // adres op het klembord: in Mail plakken bij Aan
+        try { await navigator.share({ files: [mPdf], title: onderwerp, text: tekst }); }
+        catch (e) { if (e.name === "NotAllowedError") toonFout("Klik nog een keer op 📎 E-mail met PDF."); else if (e.name !== "AbortError") toonFout("Delen lukte niet: " + e.message); return; }
+      } else {
+        const a = document.createElement("a"); a.href = URL.createObjectURL(mPdf); a.download = mPdf.name; document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        location.href = `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent(onderwerp)}&body=${encodeURIComponent(tekst + "\n\n(PDF " + mPdf.name + " staat in Downloads: sleep hem in deze mail)")}`;
+      }
+      try { localStorage.setItem("laatsteMonteur", m.id); } catch (e) {}
+      await zetMonteur(r, m.naam); $("#mDialoog").close(); return;
+    }
+    const tekst = await berichtVoor(r);
     if (via === "mail") {
       location.href = `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent(`Prullenbak: ${r.adres || "melding"}${r.soorten.length ? " – " + r.soorten.join(", ") : ""}`)}&body=${encodeURIComponent(tekst)}`;
     } else {
