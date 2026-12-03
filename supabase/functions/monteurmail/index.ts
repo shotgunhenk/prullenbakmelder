@@ -5,7 +5,7 @@
 //
 // Alleen ingelogde gebruikers met rol kantoor of beheerder (gecontroleerd met mijn_rol()), en alleen naar
 // monteurs die in de tabel monteurs staan (geen vrije adressen: zo kan niemand er willekeurig mee mailen).
-// Body (JSON): { melding: "<id>", monteur: "<id>", tekst: "inhoud van de mail", pdf: "<base64>", bestandsnaam: "x.pdf" }
+// Body (JSON): { melding: "<id>", monteur: "<id>", onderwerp, tekst: "inhoud van de mail", pdf: "<base64>", bestandsnaam: "x.pdf" }
 //
 // Secrets: RESEND_API_KEY (bestaat al voor de dagmail) en
 //   MONTEUR_VAN  afzender op je eigen, bij Resend geverifieerde domein, bv. "AREA Meldingen <meldingen@jouwdomein.nl>"
@@ -53,7 +53,7 @@ Deno.serve(async req => {
       headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         from: env("MONTEUR_VAN"), to: [mt.email], reply_to: u.user.email,
-        subject: `Prullenbak: ${r.adres || "melding"}${(r.soorten || []).length ? " – " + r.soorten.join(", ") : ""}`,
+        subject: String(b.onderwerp || `Prullenbak: ${r.adres || "melding"}${(r.soorten || []).length ? " – " + r.soorten.join(", ") : ""}`).replace(/[\r\n]+/g, " ").slice(0, 200),
         text: tekst,
         html: `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${esc(tekst)}</div>`,
         attachments: [{ filename: naam, content: String(b.pdf) }],
