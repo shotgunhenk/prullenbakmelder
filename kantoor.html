@@ -89,7 +89,8 @@ td .sub{color:var(--muted);font-size:12px}
 .leaflet-container{font:inherit}
 .st.monteur{color:var(--accent)}
 button.danger{background:var(--warn-soft);color:var(--warn)}
-.gevaarzone{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+.kopknoppen{display:flex;align-items:center;gap:6px;flex:none}
+.detail button.klein{font-size:12px;padding:5px 10px}
 dialog.monteur{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);padding:20px;width:min(460px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(0,0,0,.35)}
 dialog.monteur::backdrop{background:rgba(0,0,0,.45)}
 dialog.monteur h2{font-size:17px;margin:0 0 4px}
@@ -599,7 +600,7 @@ async function toonDetail() {
   const r = rijen.find(x => x.id === gekozen); const d = $("#detail"); if (!r) { d.hidden = true; return; }
   d.hidden = false;
   const heeftLoc = r.lat != null && r.lon != null;
-  d.innerHTML = `<div class="kop"><h2>${esc(r.adres || "Onbekende plek")}</h2><button class="sluit" id="dSluit" aria-label="Detail sluiten" title="Sluiten (Esc)">×</button></div>
+  d.innerHTML = `<div class="kop"><h2>${esc(r.adres || "Onbekende plek")}</h2><div class="kopknoppen"><button class="danger klein" id="dWeg" title="Melding helemaal weghalen, met foto's">🗑 Verwijderen</button><button class="sluit" id="dSluit" aria-label="Detail sluiten" title="Sluiten (Esc)">×</button></div></div>
     <div class="meta">${esc(new Date(r.ts).toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" }))}, ${tijd(r.ts)} uur${r.melder ? " · " + esc(r.melder) : ""}</div>
     <div>${r.soorten.map(s => `<span class="tag">${esc(s)}</span>`).join("")}</div>
     <dl>${r.tekst ? `<dt>Toelichting</dt><dd>${esc(r.tekst)}</dd>` : ""}${r.nummer ? `<dt>Nummer bak</dt><dd>${esc(r.nummer)}</dd>` : ""}
@@ -613,8 +614,7 @@ async function toonDetail() {
       <button id="dDoor">↗ Doorsturen</button>
       ${r.monteur ? `<button class="ghost" id="dMonteurWeg">Niet meer bij monteur</button>` : ""}
       <button id="dStatus">${r.verstuurd ? "Markeer als niet verstuurd" : "Markeer als verstuurd"}</button>
-    </div>
-    <div class="gevaarzone"><span>Melding helemaal weghalen, met foto's</span><button class="danger" id="dWeg">🗑 Verwijderen</button></div>`;
+    </div>`;
   $("#dStatus").onclick = () => zetVerstuurd(r, !r.verstuurd);
   $("#dSluit").onclick = sluitDetail;
   $("#dMonteur").onclick = () => openMonteur(r);
