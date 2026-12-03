@@ -110,6 +110,9 @@ dialog.monteur .rij>*{flex:1 1 140px}
 dialog.monteur .knoppen{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:4px}
 dialog.monteur .nieuw{border:1px dashed var(--line);border-radius:10px;padding:12px}
 dialog.monteur .klein{font-size:12px;color:var(--muted)}
+dialog.monteur .vast{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+dialog.monteur .vast b{color:var(--fg)}
+dialog.monteur .vast .rij>*{flex:0 1 auto;font-size:13px;padding:6px 10px}
 .merk{display:flex;align-items:center;gap:10px}
 .merk svg{width:34px;height:24px;flex:none}
 header.top{border-top:4px solid var(--accent)}
@@ -254,6 +257,8 @@ dialog.monteur details ul{margin:6px 0;padding-left:18px}
         </div>
         <button type="button" id="mBewaar" style="margin-top:8px">Monteur opslaan (zonder te versturen)</button>
       </div>
+      <div class="vast klein" id="mVast" hidden>📱 <b>Vaste link van <span id="mVastNaam"></span></b>: daarop ziet hij al zijn klussen en meldt hij ze af.
+        <div class="rij" style="margin-top:6px"><button type="button" id="mVastKopieer">🔗 Kopiëren</button><button type="button" id="mVastWa" hidden>Via WhatsApp sturen</button><a class="btn" id="mVastOpen" target="_blank" rel="noopener">Bekijken</a></div></div>
       <label class="f">Extra opmerking voor de monteur (optioneel)<textarea id="mOpm" placeholder="bv. graag deze week vervangen"></textarea></label>
       <div class="klein" id="mUitleg">De monteur krijgt de plek, het probleem, een kaartlink en links naar de foto's (7 dagen geldig).</div>
       <div class="fout" id="mFout" hidden></div>
@@ -646,6 +651,7 @@ const WBS = { verstuurd: "📨 Werkbon verstuurd", gezien: "👀 Werkbon geopend
 const wbFilter = (r, f) => { const s = werkbonnen.get(r.id)?.status;
   return f === "wb_open" ? ["verstuurd", "gezien", "onderweg"].includes(s) : f === "wb_klaar" ? ["voldaan", "verwijderd"].includes(s) : s === "niet_gelukt"; };
 const wbLink = w => new URL("monteur.html?t=" + w.token, location.href).href;
+const vasteLink = m => new URL("monteur.html?m=" + m.token, location.href).href;   // vaste link van de monteur (al zijn klussen)
 async function laadWerkbonnen(ids) {
   const uit = new Map();
   for (let i = 0; i < ids.length; i += 150) {
@@ -658,8 +664,10 @@ async function laadWerkbonnen(ids) {
 /* nieuwe werkbon (met geheime link) aanmaken bij het versturen naar een monteur */
 async function maakWerkbonRij(r, m) {
   try {
-    const { data, error } = await sb.from("werkbonnen").insert({ nummer: werkbonNummer(r), melding_id: r.id, monteur: m.naam || "", monteur_email: m.email || "",
-      monteur_tel: m.telefoon || "", opmerking: $("#mOpm").value.trim() }).select("id,melding_id,nummer,monteur,status,status_at,created_at,token").single();
+    const rij = { nummer: werkbonNummer(r), melding_id: r.id, monteur: m.naam || "", monteur_email: m.email || "", monteur_tel: m.telefoon || "", opmerking: $("#mOpm").value.trim() };
+    const kol = "id,melding_id,nummer,monteur,status,status_at,created_at,token";
+    let { data, error } = await sb.from("werkbonnen").insert(m.token ? { ...rij, monteur_id: m.id } : rij).select(kol).single();
+    if (error && m.token && /monteur_id/.test(error.message)) ({ data, error } = await sb.from("werkbonnen").insert(rij).select(kol).single());
     if (error) { console.warn("werkbon niet aangemaakt", error); return null; }
     werkbonnen.set(r.id, data); return data;
   } catch (e) { return null; }
@@ -836,6 +844,8 @@ function wisselMonteur() {
   $("#mNieuw").hidden = !nieuw; $("#mWeg").hidden = nieuw;
   $("#mWa").hidden = !nieuw && !m?.telefoon; $("#mMailKnop").hidden = !nieuw && !m?.email;
   $("#mFout").hidden = true;
+  $("#mVast").hidden = nieuw || !m?.token;
+  if (m?.token) { $("#mVastNaam").textContent = m.naam; $("#mVastOpen").href = vasteLink(m); $("#mVastWa").hidden = !m.telefoon; $("#mVastKopieer").textContent = "🔗 Kopiëren"; }
 }
 $("#mKies").onchange = wisselMonteur;
 $("#mAnnuleer").onclick = () => $("#mDialoog").close();
@@ -1097,6 +1107,11 @@ async function verstuurNaarMonteur(via) {
     $("#mDialoog").close();
   } finally { knop.disabled = false; venster?.close(); }   // niet gelukt: leeg venster weer dicht
 }
+$("#mVastKopieer").onclick = async () => { const m = gekozenMonteur(); if (!m?.token) return;
+  try { await navigator.clipboard.writeText(vasteLink(m)); $("#mVastKopieer").textContent = "✓ Gekopieerd"; } catch (e) { prompt("Kopieer de link:", vasteLink(m)); } };
+$("#mVastWa").onclick = () => { const m = gekozenMonteur(); if (!m?.token || !m.telefoon) return;
+  const tekst = `Hoi ${m.naam}, dit is je vaste link voor de prullenbakklussen van AREA. Hier zie je al je klussen en meld je ze af. Tip: zet hem op je beginscherm.\n${vasteLink(m)}`;
+  window.open(`https://wa.me/${waNummer(m.telefoon)}?text=${encodeURIComponent(tekst)}`, "_blank", "noopener"); };
 $("#mBewaar").onclick = async () => { const b = $("#mBewaar"); b.disabled = true; try { await monteurVoorVersturen(); } finally { b.disabled = false; } };
 $("#mMailKnop").onclick = () => verstuurNaarMonteur("mail");
 $("#mWa").onclick = () => verstuurNaarMonteur("wa");

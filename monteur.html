@@ -59,6 +59,16 @@ label.l{display:block;font-size:14px;font-weight:600;color:var(--muted);margin-t
 @media (prefers-reduced-motion:reduce){.duim,.duim .d{animation:none}}
 .lb{position:fixed;inset:0;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;z-index:9}
 .lb img{max-width:100%;max-height:100%;object-fit:contain}
+.terug{display:inline-block;margin:0 0 10px;color:var(--accent);font-weight:700;text-decoration:none;padding:6px 0}
+.kop{margin:18px 2px 8px}
+.klus{display:block;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:12px;padding:12px 14px;margin-bottom:8px;color:var(--fg);text-decoration:none}
+.klus.af{border-left-color:var(--line);opacity:.85}
+.klus.mis{border-left-color:var(--warn)}
+.klus b{display:block;font-size:17px}
+.klus .sub{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:4px}
+.klus .status{font-size:12px;padding:2px 8px}
+.klus .o{font-size:13px;color:var(--warn);margin-top:4px}
+.tip{text-align:center;margin-top:18px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -68,8 +78,17 @@ label.l{display:block;font-size:14px;font-weight:600;color:var(--muted);margin-t
     <svg viewBox="0 0 40 28" aria-hidden="true"><polygon points="10,0 20,10 10,20 0,10" fill="#ce0858"/><polygon points="30,0 40,10 30,20 20,10" fill="#008231"/><polygon points="20,10 30,20 10,20" fill="#c7d300"/><polygon points="10,20 30,20 20,28" fill="#46a335"/></svg>
     <h1>Werkbon prullenbak</h1><span class="nr" id="nr"></span>
   </header>
-  <div id="laden" class="leeg">Werkbon laden…</div>
+  <a class="terug" id="terug" hidden>← Al mijn klussen</a>
+  <div id="laden" class="leeg">Laden…</div>
   <div id="fout" class="card fout" hidden></div>
+  <div id="lijst" hidden>
+    <section class="card"><p class="adres" id="hallo"></p><p class="sub" id="lijstSub" style="margin:0"></p></section>
+    <h2 class="kop">Open klussen</h2>
+    <div id="open"></div>
+    <h2 class="kop" id="afKop">Afgemeld</h2>
+    <div id="af"></div>
+    <p class="sub tip">Tip: zet deze pagina op je beginscherm (Delen → Zet op beginscherm). Dan heb je je klussen altijd bij de hand.</p>
+  </div>
   <div id="inhoud" hidden>
     <section class="card">
       <div class="sub">Huidige status: <span class="status" id="status"></span></div>
@@ -113,7 +132,12 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const pad = n => String(n).padStart(2, "0");
 const wanneer = ts => { const d = new Date(ts); return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" }) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); };
 const STATUS = { verstuurd: "📨 Verstuurd", gezien: "👀 Geopend", onderweg: "🚐 Onderweg / bezig", voldaan: "✅ Voldaan", verwijderd: "🗑 Bak verwijderd", niet_gelukt: "⚠️ Niet gelukt", ingetrokken: "⛔ Ingetrokken" };
-const token = new URLSearchParams(location.search).get("t") || "";
+const Q = new URLSearchParams(location.search), token = Q.get("t") || "";
+const HEX = /^[a-f0-9]{64}$/;
+let mtoken = Q.get("m") || "";   // vaste link van de monteur
+try { if (!HEX.test(mtoken)) mtoken = localStorage.getItem("pbMonteur") || ""; } catch (e) {}
+if (!HEX.test(mtoken)) mtoken = "";
+const lijstUrl = () => "monteur.html?m=" + mtoken;
 const CFG = window.PB_CONFIG || {};
 const sb = window.supabase && CFG.supabaseUrl ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false } }) : null;
 let gekozen = null, foto = null;
@@ -124,7 +148,7 @@ async function vraag(body) {
   if (error) { let f = "Er ging iets mis. Probeer het opnieuw."; try { f = (await error.context.json()).fout || f; } catch (e) { if (!navigator.onLine) f = "Geen internet. Probeer het zo opnieuw."; } throw new Error(f); }
   return data;
 }
-function fout(t) { $("#laden").hidden = true; $("#inhoud").hidden = true; $("#fout").textContent = t; $("#fout").hidden = false; }
+function fout(t) { $("#laden").hidden = true; $("#inhoud").hidden = true; $("#lijst").hidden = true; $("#fout").textContent = t; $("#fout").hidden = false; }
 function toon(d) {
   const w = d.werkbon, m = d.melding;
   $("#laden").hidden = true; $("#inhoud").hidden = false;
@@ -147,6 +171,26 @@ function toon(d) {
     tl.append(li); });
   if (!d.log.length) tl.innerHTML = `<li class="sub">Nog niets doorgegeven.</li>`;
 }
+/* vaste link: al mijn klussen */
+const OPEN = ["verstuurd", "gezien", "onderweg"];
+async function laadLijst() {
+  const d = await vraag({ monteur: mtoken });
+  try { localStorage.setItem("pbMonteur", mtoken); } catch (e) {}
+  $("#laden").hidden = true; $("#fout").hidden = true; $("#lijst").hidden = false;
+  document.title = "Mijn klussen · AREA"; $("#nr").textContent = ""; document.querySelector("header h1").textContent = "Mijn klussen";
+  $("#hallo").textContent = "Hallo " + (d.monteur.naam || "") + "!";
+  const open = d.klussen.filter(k => OPEN.includes(k.status)), af = d.klussen.filter(k => !OPEN.includes(k.status));
+  $("#lijstSub").textContent = open.length ? `Je hebt ${open.length} open ${open.length === 1 ? "klus" : "klussen"}. Tik op een klus om hem te openen en af te melden.` : "Je hebt geen open klussen. Lekker bezig!";
+  const kaart = k => `<a class="klus${OPEN.includes(k.status) ? "" : k.status === "niet_gelukt" ? " af mis" : " af"}" href="monteur.html?m=${mtoken}&t=${esc(k.token)}">
+      <b>${esc(k.adres || "Onbekende plek")}</b>
+      <div class="sub"><span>${esc(k.soorten.join(", ") || "melding")}${k.bak ? " · bak " + esc(k.bak) : ""}</span><span class="status">${esc(STATUS[k.status] || k.status)}</span></div>
+      <div class="sub"><span>Werkbon ${esc(k.nummer)} · ${esc(wanneer(k.created_at))}</span></div>
+      ${k.opmerking && OPEN.includes(k.status) ? `<div class="o">${esc(k.opmerking)}</div>` : ""}</a>`;
+  $("#open").innerHTML = open.map(kaart).join("") || `<p class="sub" style="margin:0 2px">Geen open klussen.</p>`;
+  $("#afKop").hidden = !af.length; $("#af").innerHTML = af.map(kaart).join("");
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !token && mtoken && !$("#lijst").hidden) laadLijst().catch(() => {}); });
+
 /* klus klaar: grote duim */
 function duim() {
   const el = document.createElement("div"); el.className = "duim"; el.setAttribute("role", "status");
@@ -177,6 +221,7 @@ $("#doorgeven").onclick = async () => {
     b.textContent = "Kies hierboven hoe het is gegaan";
     if (d.werkbon.status === "voldaan") duim();
     $("#bedankt").textContent = "✓ Doorgegeven aan kantoor. Bedankt!"; $("#bedankt").hidden = false;
+    if (mtoken) { const a = document.createElement("a"); a.className = "btn groot"; a.href = lijstUrl(); a.textContent = "← Terug naar al mijn klussen"; $("#bedankt").append(a); }
   } catch (e) { $("#verstuurFout").textContent = e.message; $("#verstuurFout").hidden = false; b.disabled = false; b.textContent = "Opnieuw proberen"; }
 };
 async function verklein(file, max = 1400) {
@@ -190,8 +235,13 @@ async function verklein(file, max = 1400) {
   return c.toDataURL("image/jpeg", 0.72);
 }
 (async () => {
-  if (!/^[a-f0-9]{64}$/.test(token)) return fout("Deze link klopt niet. Open de link uit de mail of WhatsApp van kantoor opnieuw.");
   if (!sb && !window.WB_MOCK) return fout("De pagina kon niet laden. Probeer het opnieuw.");
+  if (!token && mtoken) {   // vaste link: lijst met klussen
+    try { await laadLijst(); } catch (e) { if (Q.get("m")) fout(e.message); else { try { localStorage.removeItem("pbMonteur"); } catch (x) {} fout("Je link werkt niet meer. Vraag kantoor om je nieuwe link."); } }
+    return;
+  }
+  if (!HEX.test(token)) return fout("Deze link klopt niet. Open de link uit de mail of WhatsApp van kantoor opnieuw.");
+  if (mtoken) { $("#terug").href = lijstUrl(); $("#terug").hidden = false; }
   try { toon(await vraag({})); } catch (e) { fout(e.message); }
 })();
 </script>

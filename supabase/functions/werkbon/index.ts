@@ -7,6 +7,7 @@
 //   { token }                                      → werkbon openen (eerste keer: status "gezien")
 //   { token, actie: "status", status, opmerking?, foto? (base64 jpeg) }
 //        status: voldaan | verwijderd | niet_gelukt
+//   { monteur }                                    → vaste link van de monteur: lijst met al zijn klussen (zie monteurlink-setup.sql)
 // SUPABASE_URL en SUPABASE_SERVICE_ROLE_KEY zet Supabase zelf. Tabellen: zie werkbon-setup.sql.
 
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -25,9 +26,10 @@ Deno.serve(async req => {
   if (req.method !== "POST") return json({ fout: "alleen POST" }, 405);
   try {
     const b = await req.json().catch(() => ({}));
+    const sb = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
+    if (b.monteur !== undefined) return await klussen(sb, String(b.monteur || ""));
     const token = String(b.token || "");
     if (!/^[a-f0-9]{64}$/.test(token)) return json({ fout: "Deze link klopt niet." }, 404);
-    const sb = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 
     const { data: wb, error } = await sb.from("werkbonnen").select("*").eq("token", token).maybeSingle();
     if (error) return json({ fout: error.message }, 500);
@@ -73,3 +75,29 @@ Deno.serve(async req => {
     });
   } catch (e) { return json({ fout: String(e?.message || e) }, 500); }
 });
+
+/* vaste link van de monteur (monteur.html?m=...): al zijn klussen van de laatste 30 dagen */
+async function klussen(sb, mtoken) {
+  if (!/^[a-f0-9]{64}$/.test(mtoken)) return json({ fout: "Deze link klopt niet." }, 404);
+  const { data: mt, error } = await sb.from("monteurs").select("id,naam").eq("token", mtoken).maybeSingle();
+  if (error) return json({ fout: error.message }, 500);
+  if (!mt) return json({ fout: "Deze link werkt niet meer. Vraag kantoor om je nieuwe link." }, 404);
+  const nu = new Date().toISOString();
+  const { data: wbs, error: e1 } = await sb.from("werkbonnen").select("token,nummer,status,status_at,created_at,opmerking,melding_id")
+    .eq("monteur_id", mt.id).neq("status", "ingetrokken").gte("verloopt_at", nu).order("created_at", { ascending: false }).limit(300);
+  if (e1) return json({ fout: e1.message }, 500);
+  const ids = [...new Set((wbs || []).map(w => w.melding_id))];
+  const md = new Map();
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data } = await sb.from("meldingen").select("id,adres,soorten,nummer,lat,lon").in("id", ids.slice(i, i + 150));
+    (data || []).forEach(m => md.set(m.id, m));
+  }
+  // per melding alleen de nieuwste werkbon (een melding kan opnieuw gestuurd zijn)
+  const gezien = new Set(), lijst = [];
+  for (const w of wbs || []) {
+    const m = md.get(w.melding_id); if (!m || gezien.has(w.melding_id)) continue; gezien.add(w.melding_id);
+    lijst.push({ token: w.token, nummer: w.nummer, status: w.status, status_at: w.status_at, created_at: w.created_at, opmerking: w.opmerking,
+      adres: m.adres, soorten: m.soorten || [], bak: m.nummer, lat: m.lat, lon: m.lon });
+  }
+  return json({ monteur: { naam: mt.naam }, klussen: lijst });
+}
