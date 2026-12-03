@@ -112,6 +112,14 @@ html[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) bri
 .detail .sluit{background:none;font-size:20px;line-height:1;padding:2px 8px;color:var(--muted)}
 .stats .bulk{margin-left:auto}
 .hint{color:var(--muted);font-size:12px}
+.glijst{display:flex;flex-direction:column;gap:2px;margin:12px 0;max-height:50vh;overflow:auto}
+.grij{display:flex;align-items:center;gap:10px;padding:8px 6px;border-bottom:1px solid var(--line)}
+.grij>div{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+dialog.monteur .grij select{width:auto;flex:none;min-width:150px}
+.grij.blok b{text-decoration:line-through;color:var(--warn)}
+.ok-melding{color:var(--ok);font-weight:600;font-size:13px}
+dialog.monteur details{margin:6px 0}
+dialog.monteur details ul{margin:6px 0;padding-left:18px}
 .dorpen{padding:12px 18px 14px;border-top:1px solid var(--line);background:var(--card)}
 .dorpen .kop{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .dorpen h2{font-size:15px;margin:0}
@@ -164,11 +172,18 @@ html[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) bri
   <button class="primary" type="submit" id="lKnop">Inloggen</button>
 </form>
 
+<div class="login" id="geenToegang" hidden>
+  <h1>Geen toegang</h1>
+  <p id="gtTekst"></p>
+  <button class="primary" id="gtUit">Uitloggen</button>
+</div>
+
 <div id="app" hidden style="display:contents">
 <header class="top">
   <div class="merk"><svg viewBox="0 0 40 28" aria-hidden="true"><polygon points="10,0 20,10 10,20 0,10" fill="#ce0858"/><polygon points="30,0 40,10 30,20 20,10" fill="#008231"/><polygon points="20,10 30,20 10,20" fill="#c7d300"/><polygon points="10,20 30,20 20,28" fill="#46a335"/></svg><h1>Prullenbakmelder · Kantoor</h1></div>
   <span class="sp"></span>
   <span class="who" id="who"></span>
+  <button class="ghost" id="gebruikers" hidden title="Wie mag wat">👥 Gebruikers</button>
   <button class="ghost" id="thema" title="Weergave wisselen: automatisch / licht / donker"></button>
   <a class="btn" href="./">Naar de app</a>
   <button class="ghost" id="uit">Uitloggen</button>
@@ -265,6 +280,21 @@ html[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) bri
   </form>
 </dialog>
 
+<dialog class="monteur" id="gDialoog" aria-labelledby="gTitel">
+  <h2 id="gTitel">Gebruikers en rechten</h2>
+  <div class="klein">Kies per persoon wat hij of zij mag. Een wijziging gaat meteen in.</div>
+  <div class="glijst" id="gLijst"></div>
+  <div class="fout" id="gFout" hidden></div>
+  <div class="ok-melding" id="gOk" hidden></div>
+  <details class="klein"><summary>Wat mag elke rol?</summary><ul>
+    <li><b>Geen toegang</b>: kan niets meer, ook niet in de app.</li>
+    <li><b>Melder</b>: meldingen maken in de app en zijn of haar eigen meldingen aanpassen. Geen kantoor.</li>
+    <li><b>Kantoor</b>: alles in het kantoor: verstuurd, monteur, doorsturen, verwijderen.</li>
+    <li><b>Beheerder</b>: kantoor, en rechten van anderen aanpassen.</li></ul></details>
+  <div class="klein">Nieuwe collega? Maak eerst een account aan in <a href="https://supabase.com/dashboard/project/lbaxybsosehpdhakgtel/auth/users" target="_blank" rel="noopener">Supabase</a> (Add user). Daarna staat die hier vanzelf als Melder.</div>
+  <div class="knoppen"><button class="primary" id="gSluit">Klaar</button></div>
+</dialog>
+
 <script src="config.js"></script>
 <script src="supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -290,9 +320,65 @@ async function start() {
   sb.auth.onAuthStateChange((_e, s) => { const was = !!sessie; sessie = s; if (!!s !== was) toonScherm(); });
   toonScherm();
 }
-function toonScherm() {
-  $("#login").hidden = !!sessie; $("#app").hidden = !sessie;
-  if (sessie) { $("#who").textContent = sessie.user.email || ""; initKaart(); laad(); }
+/* ---------- rechten ---------- */
+// rol: "kantoor"/"beheerder" mogen het kantoor in; "oud" = rechten nog niet ingesteld in de database (iedereen mag alles)
+let rol = null;
+const ROLLEN = { geblokkeerd: "Geen toegang", melder: "Melder (alleen app)", kantoor: "Kantoor", beheerder: "Beheerder" };
+async function haalRol() {
+  try {
+    const { data, error } = await sb.rpc("mijn_rol");
+    if (error) return /mijn_rol|function|schema cache|PGRST202/i.test((error.message || "") + (error.code || "")) ? "oud" : "fout";
+    return data || "geblokkeerd";
+  } catch (e) { return "fout"; }
+}
+async function toonScherm() {
+  if (!sessie) { $("#login").hidden = false; $("#app").hidden = true; $("#geenToegang").hidden = true; return; }
+  $("#login").hidden = true;
+  rol = await haalRol(); if (!sessie) return;
+  const mag = rol !== "melder" && rol !== "geblokkeerd";   // bij "fout" (geen internet) toch proberen: de database beschermt zelf ook
+  $("#geenToegang").hidden = mag; $("#app").hidden = !mag;
+  if (!mag) {
+    $("#gtTekst").textContent = rol === "melder"
+      ? `Je account (${sessie.user.email}) mag meldingen maken in de app, maar niet in het kantoor. Vraag de beheerder om kantoorrechten.`
+      : `Je account (${sessie.user.email}) heeft geen toegang (meer). Vraag de beheerder om rechten.`;
+    return;
+  }
+  $("#gebruikers").hidden = rol !== "beheerder";
+  $("#who").textContent = sessie.user.email || ""; initKaart(); laad();
+}
+$("#gtUit").onclick = () => sb.auth.signOut();
+
+const gFout = t => { $("#gOk").hidden = true; $("#gFout").textContent = t; $("#gFout").hidden = false; };
+const gOk = t => { $("#gFout").hidden = true; $("#gOk").textContent = t; $("#gOk").hidden = false; };
+$("#gebruikers").onclick = openGebruikers;
+$("#gSluit").onclick = () => $("#gDialoog").close();
+async function openGebruikers() {
+  $("#gFout").hidden = true; $("#gOk").hidden = true; $("#gLijst").innerHTML = `<div class="klein">Laden…</div>`;
+  $("#gDialoog").showModal();
+  const { data, error } = await sb.from("profielen").select("user_id,email,naam,rol").order("email");
+  $("#gLijst").innerHTML = "";
+  if (error) return gFout("Ophalen mislukt: " + error.message);
+  const ik = sessie?.user?.id;
+  for (const p of data || []) {
+    const rij = document.createElement("div"); rij.className = "grij" + (p.rol === "geblokkeerd" ? " blok" : "");
+    const zelf = p.user_id === ik;
+    rij.innerHTML = `<div><b>${esc(p.naam || (p.email || "").split("@")[0] || "Onbekend")}</b><div class="klein">${esc(p.email)}${zelf ? " · jij" : ""}</div></div>
+      <select aria-label="Rechten van ${esc(p.email)}" ${zelf ? `disabled title="Je eigen rechten kun je niet aanpassen"` : ""}>
+        ${Object.entries(ROLLEN).map(([k, v]) => `<option value="${k}"${k === p.rol ? " selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
+    const sel = rij.querySelector("select");
+    sel.onchange = async () => {
+      const oud = p.rol, nieuw = sel.value;
+      if (nieuw === "geblokkeerd" && !confirm(`${p.email} de toegang ontnemen?\n\nDiegene kan dan niets meer in de app en het kantoor. Je kunt dit later weer terugzetten.`)) { sel.value = oud; return; }
+      sel.disabled = true;
+      const { data: d, error: e } = await sb.from("profielen").update({ rol: nieuw }).eq("user_id", p.user_id).select("rol");
+      sel.disabled = false;
+      if (e || !d?.length) { sel.value = oud; return gFout("Opslaan mislukt: " + (e ? e.message : "je hebt geen beheerdersrechten.")); }
+      p.rol = nieuw; rij.classList.toggle("blok", nieuw === "geblokkeerd");
+      gOk(`✓ ${p.email}: ${ROLLEN[nieuw]}`);
+    };
+    $("#gLijst").append(rij);
+  }
+  if (!(data || []).length) gFout("Geen gebruikers gevonden.");
 }
 $("#login").onsubmit = async e => {
   e.preventDefault(); const k = $("#lKnop"); k.disabled = true; $("#lFout").hidden = true;
@@ -567,7 +653,7 @@ async function toonLbFoto() {
 /* toetsenbord: ↑/↓ door de lijst, Esc sluit */
 document.addEventListener("keydown", e => {
   if (lb) { if (e.key === "Escape") sluitLb(); else if (e.key === "ArrowLeft") blader(-1); else if (e.key === "ArrowRight") blader(1); return; }
-  if ($("#mDialoog").open || $("#dDialoog").open) return;
+  if ($("#mDialoog").open || $("#dDialoog").open || $("#gDialoog").open) return;
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
   if (e.key === "Escape" && gekozen) { sluitDetail(); return; }
   if ((e.key === "ArrowDown" || e.key === "ArrowUp") && gefilterd.length) {
