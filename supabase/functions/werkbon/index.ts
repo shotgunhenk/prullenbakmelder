@@ -6,7 +6,7 @@
 // Body (JSON):
 //   { token }                                      → werkbon openen (eerste keer: status "gezien")
 //   { token, actie: "status", status, opmerking?, foto? (base64 jpeg) }
-//        status: onderweg | voldaan | verwijderd | niet_gelukt
+//        status: voldaan | verwijderd | niet_gelukt
 // SUPABASE_URL en SUPABASE_SERVICE_ROLE_KEY zet Supabase zelf. Tabellen: zie werkbon-setup.sql.
 
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -18,7 +18,7 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { ...CORS, "Content-Type": "application/json" } });
-const MAG = ["onderweg", "voldaan", "verwijderd", "niet_gelukt"];
+const MAG = ["voldaan", "verwijderd", "niet_gelukt"];
 
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });

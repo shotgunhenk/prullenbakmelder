@@ -207,7 +207,7 @@ dialog.monteur details ul{margin:6px 0;padding-left:18px}
   <label class="f">Probleem<select id="fSoort"><option value="">Alle</option></select></label>
   <label class="f">Dorp<select id="fDorp"><option value="">Alle dorpen</option></select></label>
   <label class="f">Melder<select id="fMelder"><option value="">Iedereen</option></select></label>
-  <label class="f">Status<select id="fStatus"><option value="">Alle</option><option value="open">Nog niet verstuurd</option><option value="verstuurd">Verstuurd</option><option value="monteur">Bij monteur</option><option value="wb_open">Monteur: nog bezig</option><option value="wb_klaar">Monteur: voldaan / bak weg</option><option value="wb_mis">Monteur: niet gelukt</option></select></label>
+  <label class="f">Status<select id="fStatus"><option value="">Alle</option><option value="open">Nog niet verstuurd</option><option value="verstuurd">Verstuurd</option><option value="monteur">Bij monteur</option><option value="wb_open">Monteur: nog niet afgemeld</option><option value="wb_klaar">Monteur: voldaan / bak weg</option><option value="wb_mis">Monteur: niet gelukt</option></select></label>
   <label class="f zoek">Zoeken<input type="search" id="fZoek" placeholder="Adres, toelichting, nummer…"></label>
   <button id="verversen" title="Opnieuw ophalen">↻ Verversen</button>
   <button id="perDorp" aria-pressed="false" title="Overzicht: in welk dorp de meeste prullenbakken kapot gaan">📊 Per dorp</button>
@@ -957,7 +957,7 @@ function maakWerkbon(r, data, mt, opm = $("#mOpm").value.trim(), link = null, nr
   veld("Meldingsnummer", String(r.id).slice(0, 8).toUpperCase());
   veld("Status", r.verstuurd ? "Verstuurd naar de gemeente" : "Nog niet naar de gemeente verstuurd");
   if (r.monteur && r.monteur_at) veld("Eerder gestuurd", `${r.monteur}, op ${datumLang(r.monteur_at)} ${tijd(r.monteur_at)}`);
-  if (link) veld("Afmelden", "Geef hier door wat je gedaan hebt (link)", link);
+  if (link) veld("Afmelden", "Meld de klus hier af (link)", link);
   veld("Foto's", data.fotos.length ? `${data.fotos.length} foto${data.fotos.length === 1 ? "" : "'s"} bij deze werkbon` : "Geen foto's");
   if (opm) {
     y += 1;
@@ -1038,7 +1038,7 @@ function tekstVoor(r, links, intro = "Wil je deze prullenbak bekijken / reparere
     `Gemeld: ${new Date(r.ts).toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long" })} ${tijd(r.ts)}${r.melder ? " door " + r.melder : ""}`,
     heeftLoc ? `Kaart: ${mapsUrl(r.lat, r.lon)}` : null,
     opm ? `\nOpmerking: ${opm}` : null,
-    link ? `\nKlaar, bezig of lukt het niet? Geef het hier door aan kantoor:\n${link}` : null,
+    link ? `\nKlaar of lukt het niet? Meld de klus hier af:\n${link}` : null,
     links.length ? `\nFoto's (link 7 dagen geldig):\n${links.join("\n")}` : null,
     "", "Met vriendelijke groet,", mijnNaam()
   ].filter(x => x !== null).join("\n");
