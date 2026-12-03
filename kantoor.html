@@ -559,6 +559,16 @@ function initKaart() {
   L.tileLayer("https://service.pdok.nl/brt/achtergrondkaart/wmts/v2_0/standaard/EPSG:3857/{z}/{x}/{y}.png",
     { maxZoom: 19, maxNativeZoom: 19, attribution: 'Kaart: <a href="https://www.pdok.nl">PDOK</a> / Kadaster' }).addTo(kaart);
   laag = L.featureGroup().addTo(kaart);
+  // de kaart wordt kleiner/groter als het detail opent of sluit: Leaflet moet dat weten,
+  // anders staat het midden verkeerd en valt de gekozen melding buiten beeld
+  new ResizeObserver(() => { kaart.invalidateSize({ pan: false }); if (gekozen) centreerOp(gekozen, false, false); }).observe($("#kaart"));
+}
+/* gekozen melding midden in de (zichtbare) kaart zetten; inzoomen bij klik in de lijst */
+function centreerOp(id, inzoomen, animeer = true) {
+  const m = markers.get(id); if (!m) return;
+  kaart.invalidateSize({ pan: false });
+  const z = inzoomen ? Math.max(kaart.getZoom(), 17) : kaart.getZoom();
+  kaart.setView(m.getLatLng(), z, { animate: animeer });
 }
 function kleur(r) { const css = getComputedStyle(document.documentElement); return css.getPropertyValue(r.verstuurd ? "--muted" : "--open").trim(); }
 function tekenKaart(passen) {
@@ -577,9 +587,11 @@ function kies(id, centreer) {
   gekozen = id;
   document.querySelectorAll("#rijen tr").forEach(tr => tr.classList.toggle("sel", tr.dataset.id === id));
   markers.forEach((m, mid) => m.setRadius(mid === id ? 10 : 7));
-  const m = markers.get(id); if (m) { m.bringToFront(); if (centreer) kaart.setView(m.getLatLng(), Math.max(kaart.getZoom(), 16)); }
+  markers.get(id)?.bringToFront();
   if (!centreer) document.querySelector(`#rijen tr[data-id="${id}"]`)?.scrollIntoView({ block: "nearest" });
   toonDetail();
+  // pas centreren nadat het detail zichtbaar is (dan is de kaart al op zijn nieuwe maat)
+  requestAnimationFrame(() => centreerOp(id, centreer));
   // smal scherm: het detail (met de knoppen) staat onder de kaart, dus erheen scrollen
   if (centreer && matchMedia("(max-width:900px)").matches) setTimeout(() => $("#detail").scrollIntoView({ block: "start" }), 60);
 }
