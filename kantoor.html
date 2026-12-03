@@ -617,8 +617,8 @@ async function toonDetail() {
 async function zetVerstuurd(r, waarde) {
   const b = $("#dStatus"); b.disabled = true;
   const nu = new Date().toISOString();
-  const { error } = await sb.from("meldingen").update({ verstuurd: waarde, updated_at: nu }).eq("id", r.id);
-  if (error) { b.disabled = false; alert("Opslaan mislukt: " + error.message); return; }
+  const { data, error } = await sb.from("meldingen").update({ verstuurd: waarde, updated_at: nu }).eq("id", r.id).select("id");
+  if (error || !data?.length) { b.disabled = false; alert("Opslaan mislukt: " + (error ? error.message : "geen rechten (meer) om dit te wijzigen. Ververs de pagina.")); return; }
   for (const x of new Set([r, rijen.find(y => y.id === r.id)])) if (x) { x.verstuurd = waarde; x.updated_at = nu; }
   toon(false);
 }
@@ -669,9 +669,10 @@ async function bulkVerstuurd() {
   if (!confirm(`${ids.length} melding(en) markeren als verstuurd naar de gemeente?`)) return;
   const nu = new Date().toISOString();
   for (let i = 0; i < ids.length; i += 200) {
-    const { error } = await sb.from("meldingen").update({ verstuurd: true, updated_at: nu }).in("id", ids.slice(i, i + 200));
-    if (error) { alert("Opslaan mislukt: " + error.message); break; }
-    rijen.filter(r => ids.slice(i, i + 200).includes(r.id)).forEach(r => { r.verstuurd = true; r.updated_at = nu; });
+    const { data, error } = await sb.from("meldingen").update({ verstuurd: true, updated_at: nu }).in("id", ids.slice(i, i + 200)).select("id");
+    if (error || !data?.length) { alert("Opslaan mislukt: " + (error ? error.message : "geen rechten (meer) om dit te wijzigen. Ververs de pagina.")); break; }
+    const gelukt = new Set(data.map(d => d.id));
+    rijen.filter(r => gelukt.has(r.id)).forEach(r => { r.verstuurd = true; r.updated_at = nu; });
   }
   toon(false);
 }
@@ -809,12 +810,12 @@ function mijnNaam() {   // naam uit de app-instellingen (zelfde website), anders
 }
 async function verstuurNaarMonteur(via) {
   const knop = via === "mail" ? $("#mMailKnop") : $("#mWa"); knop.disabled = true;
+  // WhatsApp-venster meteen bij de klik openen (anders blokkeert de browser het), daarna vullen
+  let venster = via === "wa" ? window.open("", "_blank") : null;
   try {
     const m = await monteurVoorVersturen(); if (!m) return;
     if (via === "mail" && !m.email) return toonFout("Deze monteur heeft geen e-mailadres.");
     if (via === "wa" && !m.telefoon) return toonFout("Deze monteur heeft geen telefoonnummer.");
-    // venster eerst openen (anders blokkeert de browser het), daarna vullen
-    const venster = via === "wa" ? window.open("", "_blank") : null;
     const r = mMelding, tekst = await berichtVoor(r);
     if (via === "mail") {
       location.href = `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent(`Prullenbak: ${r.adres || "melding"}${r.soorten.length ? " – " + r.soorten.join(", ") : ""}`)}&body=${encodeURIComponent(tekst)}`;
@@ -822,10 +823,11 @@ async function verstuurNaarMonteur(via) {
       const url = `https://wa.me/${waNummer(m.telefoon)}?text=${encodeURIComponent(tekst)}`;
       if (venster) venster.location = url; else window.open(url, "_blank");
     }
+    venster = null;
     try { localStorage.setItem("laatsteMonteur", m.id); } catch (e) {}
     await zetMonteur(r, m.naam);
     $("#mDialoog").close();
-  } finally { knop.disabled = false; }
+  } finally { knop.disabled = false; venster?.close(); }   // niet gelukt: leeg venster weer dicht
 }
 $("#mMailKnop").onclick = () => verstuurNaarMonteur("mail");
 $("#mWa").onclick = () => verstuurNaarMonteur("wa");
@@ -837,8 +839,8 @@ $("#mWeg").onclick = async () => {
 };
 async function zetMonteur(r, naam) {
   const nu = new Date().toISOString();
-  const { error } = await sb.from("meldingen").update({ monteur: naam, monteur_at: naam ? nu : null }).eq("id", r.id);
-  if (error) { alert("Opslaan mislukt: " + error.message); return; }
+  const { data, error } = await sb.from("meldingen").update({ monteur: naam, monteur_at: naam ? nu : null }).eq("id", r.id).select("id");
+  if (error || !data?.length) { alert("Opslaan mislukt: " + (error ? error.message : "geen rechten (meer) om dit te wijzigen. Ververs de pagina.")); return; }
   for (const x of new Set([r, rijen.find(y => y.id === r.id)])) if (x) { x.monteur = naam; x.monteur_at = naam ? nu : null; }
   toon(false);
 }
@@ -854,7 +856,12 @@ $("#csv").onclick = () => {
   a.download = `meldingen-${$("#fVan").value}-tm-${$("#fTot").value}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 
-setInterval(() => { if (sessie && document.visibilityState === "visible") laad(true); }, 60000);
+setInterval(async () => {
+  if (!sessie || document.visibilityState !== "visible") return;
+  const nu = await haalRol();
+  if (nu !== "fout" && nu !== rol) return toonScherm();   // rechten gewijzigd door de beheerder
+  if (!$("#app").hidden) laad(true);
+}, 60000);
 /* ---------- weergave: automatisch → licht → donker ---------- */
 const THEMAS = { auto: "◐ Automatisch", licht: "☀︎ Licht", donker: "☾ Donker" };
 function huidigThema() { try { return localStorage.getItem("thema") || "auto"; } catch (e) { return "auto"; } }

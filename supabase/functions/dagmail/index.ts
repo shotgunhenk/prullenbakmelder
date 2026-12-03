@@ -128,9 +128,17 @@ Deno.serve(async req => {
   const dag = url.searchParams.get("dag") || dagKey(new Date());
   const sb = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 
-  // gewone dagmail: alles wat sinds de vorige mail (gisteren 15:00) binnenkwam, dus ook meldingen van na 15:00
-  // en meldingen die later zijn geüpload (telefoon was offline). Met ?dag=… : alleen die ene dag.
-  const tot = new Date(Math.floor(Date.now() / 3600e3) * 3600e3), van = new Date(tot.getTime() - 24 * 3600e3);
+  // gewone dagmail: alles wat sinds de vorige geslaagde mail binnenkwam, dus ook meldingen van na 15:00
+  // en meldingen die later zijn geüpload (telefoon was offline). Mislukte de mail een keer, dan gaan die
+  // meldingen de volgende dag alsnog mee; ook bij de overgang zomer-/wintertijd valt er niets tussen.
+  // Met ?dag=… : alleen die ene dag.
+  const uur = 3600e3, tot = new Date(Math.floor(Date.now() / uur) * uur);
+  let van = new Date(tot.getTime() - 24 * uur);
+  if (!url.searchParams.has("dag")) {
+    const { data: vorige } = await sb.from("dagmail_log").select("verstuurd_at").order("verstuurd_at", { ascending: false }).limit(1);
+    const v = Date.parse(vorige?.[0]?.verstuurd_at || "");
+    if (v) van = new Date(Math.max(Math.floor(v / uur) * uur, tot.getTime() - 14 * 24 * uur));   // hooguit 14 dagen terug
+  }
   const vraag = sb.from("meldingen").select("*");
   const { data, error } = await (url.searchParams.has("dag") ? vraag.eq("dag", dag)
     : vraag.gte("created_at", van.toISOString()).lt("created_at", tot.toISOString())).order("ts");

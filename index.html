@@ -234,7 +234,7 @@ textarea{min-height:84px;resize:vertical}
       <button id="btnSyncNu">Nu synchroniseren</button>
       <button class="danger" id="btnUitloggen">Uitloggen</button>
     </div>
-    <a class="btn" href="kantoor.html" style="text-align:center;text-decoration:none">🖥 Kantooroverzicht (tabel + kaart)</a>
+    <a class="btn" href="kantoor.html" id="naarKantoor" style="text-align:center;text-decoration:none">🖥 Kantooroverzicht (tabel + kaart)</a>
   </div>
   <div class="card stack">
     <div><label id="themaLabel">Weergave</label>
@@ -343,7 +343,8 @@ const CFG = window.PB_CONFIG || {};
 const sb = (CFG.supabaseUrl && CFG.supabaseKey && window.supabase)
   ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true } }) : null;
 let sessie = null, syncBezig = false, syncNogmaals = false, syncFout = "", laatsteSync = 0;
-let rol = null;   // "melder", "kantoor", "beheerder", "geblokkeerd"; null = onbekend of rechten niet ingesteld
+let rol = (() => { try { return localStorage.getItem("rol") || null; } catch (e) { return null; } })();   // "melder", "kantoor", "beheerder", "geblokkeerd"; null = onbekend of rechten niet ingesteld
+function zetRol(r) { rol = r; try { r ? localStorage.setItem("rol", r) : localStorage.removeItem("rol"); } catch (e) {} }
 const geenRecht = e => !!e && (e.code === "42501" || /row-level security|permission denied/i.test(e.message || ""));
 const mijnId = () => sessie?.user?.id || null;
 const isMijn = m => !m.user_id || m.user_id === mijnId();
@@ -390,7 +391,7 @@ async function sync() {
   try {
     // welke rechten heb ik? (bestaat de functie nog niet, dan geldt: iedereen mag alles)
     try { const r = await sb.rpc("mijn_rol");
-      if (!r.error) rol = r.data || "geblokkeerd"; else if (/mijn_rol|function|schema cache|PGRST202/i.test((r.error.message || "") + (r.error.code || ""))) rol = null; } catch (e) {}
+      if (!r.error) zetRol(r.data || "geblokkeerd"); else if (/mijn_rol|function|schema cache|PGRST202/i.test((r.error.message || "") + (r.error.code || ""))) zetRol(null); } catch (e) {}
     if (rol === "geblokkeerd") throw new Error("geen toegang");
     // 1. eigen wijzigingen omhoog
     for (const m of (await DB.all()).filter(x => x.dirty)) {
@@ -400,6 +401,9 @@ async function sync() {
         if (weg.length) await sb.storage.from("fotos").remove(weg);
         const { error } = await sb.from("meldingen").delete().eq("id", m.id); if (error) throw error;
         await DB.del(m.id); continue;
+      }
+      if (rol === "melder" && m.user_id && m.user_id !== mijnId()) {   // melding van een ander: mag een melder niet wijzigen, versie uit de cloud terugzetten
+        await DB.put({ ...m, dirty: false, updated: 0, oudePaden: [] }); continue;
       }
       for (let i = 0; i < m.fotos.length; i++) {
         const f = m.fotos[i]; if (f.path || !f.src) continue;
@@ -471,7 +475,7 @@ $("#loginForm").onsubmit = async e => {
   e.preventDefault(); if (!sb) return;
   const b = $("#btnLogin"), fout = $("#loginFout"); b.disabled = true; b.textContent = "Bezig…"; fout.hidden = true;
   const { error } = await sb.auth.signInWithPassword({ email: $("#lMail").value.trim(), password: $("#lWw").value });
-  b.disabled = false; b.textContent = "Inloggen";
+  b.disabled = false; if (!error) zetRol(null); b.textContent = "Inloggen";
   if (error) { fout.textContent = /invalid/i.test(error.message) ? "E-mailadres of wachtwoord klopt niet." : "Inloggen lukt niet: " + error.message; fout.hidden = false; return; }
   const { data } = await sb.auth.getSession(); sessie = data.session;
   $("#lWw").value = ""; toast("Ingelogd"); toon("lijst"); await render(); sync();
@@ -911,6 +915,7 @@ function toonAccount() {
   $("#accountKaart").hidden = !sb; if (!sb) return;
   const wacht = alles.filter(m => m.dirty).length;
   $("#accountTxt").textContent = sessie ? `Ingelogd als ${sessie.user.email}.${wacht ? ` ${wacht} melding(en) wachten op upload.` : " Alles staat in de cloud."}` : "Niet ingelogd. Meldingen staan alleen op deze telefoon.";
+  $("#naarKantoor").hidden = rol === "melder" || rol === "geblokkeerd";
   $("#btnNaarLogin").hidden = !!sessie; $("#btnSyncNu").hidden = !sessie; $("#btnUitloggen").hidden = !sessie;
   $("#opslagUitleg").textContent = sessie ? "Meldingen en foto's worden bewaard in de cloud en zijn zichtbaar voor iedereen in je team. Zonder internet blijven ze op de telefoon staan en gaan ze later automatisch omhoog."
     : "Alle meldingen en foto's staan alleen op deze telefoon. Log in om ze in de cloud te bewaren.";
@@ -922,7 +927,7 @@ $("#btnSyncNu").onclick = async () => { await sync(); toonAccount(); toast(syncF
 $("#btnUitloggen").onclick = async () => {
   const b = $("#btnUitloggen"), wacht = alles.filter(m => m.dirty).length;
   if (b.dataset.zeker !== "1") { b.dataset.zeker = "1"; b.textContent = wacht ? `${wacht} niet geüpload! Toch uitloggen?` : "Echt uitloggen?"; return; }
-  await sb.auth.signOut(); sessie = null; toonAccount(); toonStatus(); toast("Uitgelogd");
+  await sb.auth.signOut(); sessie = null; zetRol(null); toonAccount(); toonStatus(); toast("Uitgelogd");
 };
 for (const [id, key] of [["sNaam", "naam"], ["sMail", "mail"], ["sOnderwerp", "onderwerp"]])
   $("#" + id).oninput = e => { inst[key] = e.target.value.trim(); bewaarInst(); };
