@@ -87,7 +87,6 @@ td .sub{color:var(--muted);font-size:12px}
 .login p{margin:0;color:var(--muted)}
 .login input{width:100%;padding:10px 12px}
 .fout{color:var(--warn);font-weight:600}
-.fout.info{color:var(--accent)}
 .leaflet-container{font:inherit}
 .st.monteur{color:var(--accent)}
 button.danger{background:var(--warn-soft);color:var(--warn)}
@@ -784,10 +783,9 @@ function wisselMonteur() {
   $("#mWa").hidden = !nieuw && !m?.telefoon; $("#mMailKnop").hidden = !nieuw && !m?.email;
   $("#mFout").hidden = true;
 }
-$("#mKies").onchange = () => { klaarOmTeDelen = null; $("#mMailKnop").textContent = "📄 Werkbon mailen"; wisselMonteur(); };
+$("#mKies").onchange = wisselMonteur;
 $("#mAnnuleer").onclick = () => $("#mDialoog").close();
 async function openMonteur(r) {
-  klaarOmTeDelen = null; $("#mMailKnop").textContent = "📄 Werkbon mailen"; $("#mFout").classList.remove("info");
   mMelding = r; $("#mOpm").value = ""; $("#mNaam").value = $("#mMail").value = $("#mTel").value = "";
   $("#mWat").textContent = `${r.adres || "Onbekende plek"} · ${r.soorten.join(", ") || "melding"}`;
   await laadMonteurs();
@@ -845,14 +843,8 @@ async function verstuurNaarMonteur(via) {
         return;
       }
       if (!uit.ontbreekt) return toonFout("Werkbon versturen mislukt: " + uit.fout);
-      // werkbon-functie staat (nog) niet online: PDF hier maken en via je eigen mailprogramma meesturen
-      knop.textContent = "Werkbon maken…";
-      const wb = await maakWerkbonLokaal(r, m);
-      klaarOmTeDelen = { r, m, ...wb };
-      knop.textContent = "📎 Open mail met werkbon";
-      $("#mFout").textContent = `Werkbon ${wb.nummer} is klaar. Klik op "📎 Open mail met werkbon": de PDF gaat dan als bijlage mee.`;
-      $("#mFout").hidden = false; $("#mFout").classList.add("info");
-      return;
+      // werkbon-functie staat (nog) niet online: oude manier, mail met tekst
+      if (!confirm("De werkbon-mail is nog niet ingesteld. Wil je de melding als gewone e-mail versturen vanuit je eigen mailprogramma?")) return;
     }
     const tekst = await berichtVoor(r);
     if (via === "mail") {
@@ -865,7 +857,7 @@ async function verstuurNaarMonteur(via) {
     try { localStorage.setItem("laatsteMonteur", m.id); } catch (e) {}
     await zetMonteur(r, m.naam);
     $("#mDialoog").close();
-  } finally { knop.disabled = false; if (via === "mail" && !klaarOmTeDelen) knop.textContent = "📄 Werkbon mailen"; venster?.close(); }   // niet gelukt: leeg venster weer dicht
+  } finally { knop.disabled = false; if (via === "mail") knop.textContent = "📄 Werkbon mailen"; venster?.close(); }   // niet gelukt: leeg venster weer dicht
 }
 /* werkbon: Supabase-functie 'werkbon' maakt de PDF en mailt hem (voorbeeld = alleen PDF terug) */
 async function werkbon(r, m, voorbeeld) {
@@ -883,51 +875,17 @@ $("#mVoorbeeld").onclick = async () => {
   try {
     const m = await monteurVoorVersturen(); if (!m) return venster?.close();
     const uit = await werkbon(mMelding, m, true);
-    let data = uit.data;
-    if (!uit.ok) { if (!uit.ontbreekt) { venster?.close(); return toonFout("Voorbeeld mislukt: " + uit.fout); } data = (await maakWerkbonLokaal(mMelding, m)).pdf; }
-    const url = URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+    if (!uit.ok) { venster?.close(); return toonFout(uit.ontbreekt ? "De werkbon-functie staat nog niet online in Supabase." : "Voorbeeld mislukt: " + uit.fout); }
+    const url = URL.createObjectURL(new Blob([uit.data], { type: "application/pdf" }));
     if (venster) venster.location = url; else window.open(url, "_blank");
   } finally { b.disabled = false; }
 };
-/* ---------- werkbon zonder de Supabase-functie: PDF in de browser maken ---------- */
-let klaarOmTeDelen = null;
-function laadScript(src) { return new Promise((ok, mis) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => mis(new Error(src + " niet geladen")); document.head.append(s); }); }
-async function bytes(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return new Uint8Array(await r.arrayBuffer()); }
-async function maakWerkbonLokaal(r, m) {
-  await laadScript("jspdf.umd.min.js"); await laadScript("werkbon-pdf.js");
-  await signUrls(r.fotos.map(f => f.path));
-  const fotos = [];
-  for (const f of r.fotos) { const u = urlVan(f.path); if (!u || !f.w || !f.h) continue; try { fotos.push({ data: await bytes(u), w: f.w, h: f.h }); } catch (e) { console.warn("foto", e); } }
-  let logo = null; try { logo = await bytes("logo-area.jpg"); } catch (e) {}
-  const nu = Date.now(), w = { nummer: werkbonNummer(r, nu), opmerking: $("#mOpm").value.trim(), afzender: sessie?.user?.email || "", nu };
-  const pdf = maakWerkbon(window.jspdf.jsPDF, { ...r, soorten: r.soorten || [], ts: +new Date(r.ts), fotos }, m, w, logo);
-  return { pdf, nummer: w.nummer };
-}
-async function deelWerkbon() {
-  const { r, m, pdf, nummer } = klaarOmTeDelen;
-  const onderwerp = `Werkbon ${nummer}: ${r.adres || "prullenbak"}${r.soorten.length ? " – " + r.soorten.join(", ") : ""}`;
-  const tekst = await berichtVoor(r, "Wil je deze prullenbak bekijken / repareren? De werkbon zit als PDF in de bijlage.");
-  const bestand = new File([pdf], nummer + ".pdf", { type: "application/pdf" });
-  if (navigator.canShare?.({ files: [bestand] })) {
-    // deelmenu → Mail: de PDF zit erin; de ontvanger vul je zelf in
-    try { await navigator.share({ files: [bestand], title: onderwerp, text: `Aan: ${m.email}\n\n${tekst}` }); }
-    catch (e) { if (e.name === "AbortError") return; return toonFout("Delen lukte niet: " + e.message); }
-  } else {
-    // geen deelmenu: PDF downloaden en mail openen; PDF uit Downloads in de mail slepen
-    const a = document.createElement("a"); a.href = URL.createObjectURL(bestand); a.download = bestand.name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    location.href = `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent(onderwerp)}&body=${encodeURIComponent(tekst)}`;
-    alert(`De werkbon (${bestand.name}) staat in je map Downloads. Sleep hem in de mail die nu opengaat.`);
-  }
-  try { localStorage.setItem("laatsteMonteur", m.id); } catch (e) {}
-  await zetMonteur(r, m.naam); $("#mDialoog").close();
-}
 function meld(t) {
   const el = document.createElement("div"); el.className = "toast"; el.textContent = t; document.body.append(el);
   setTimeout(() => el.remove(), 5000);
 }
 $("#mBewaar").onclick = async () => { const b = $("#mBewaar"); b.disabled = true; try { await monteurVoorVersturen(); } finally { b.disabled = false; } };
-$("#mMailKnop").onclick = () => klaarOmTeDelen ? deelWerkbon() : verstuurNaarMonteur("mail");
+$("#mMailKnop").onclick = () => verstuurNaarMonteur("mail");
 $("#mWa").onclick = () => verstuurNaarMonteur("wa");
 $("#mWeg").onclick = async () => {
   const m = gekozenMonteur(); if (!m || !confirm(`${m.naam} uit de lijst met monteurs halen?`)) return;
